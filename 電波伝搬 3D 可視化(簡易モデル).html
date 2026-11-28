@@ -1,0 +1,124 @@
+<!doctype html>
+<html lang="ja"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>電波伝搬 3D 可視化(簡易モデル)</title>
+<style>
+:root{--bg:#f3f5f9;--pn:#fff;--bd:#d3d9e5;--tx:#14213a;--mu:#52607a;--ac:#0b8f84;--on:#fff;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){--bg:#0b1220;--pn:#121a2b;--bd:#243049;--tx:#e6ecf5;--mu:#9fb0c9;--ac:#36d1c4;--on:#06241f}}
+:root[data-theme="dark"]{--bg:#0b1220;--pn:#121a2b;--bd:#243049;--tx:#e6ecf5;--mu:#9fb0c9;--ac:#36d1c4;--on:#06241f}
+html,body{height:100%;margin:0}
+body{background:var(--bg);color:var(--tx);font:14px/1.6 "Noto Sans JP",system-ui,sans-serif;display:flex;flex-direction:column}
+header{display:flex;flex-wrap:wrap;align-items:center;gap:12px 24px;padding:12px 16px;border-bottom:1px solid var(--bd);background:var(--pn)}
+h1{font-size:16px;margin:0 auto 0 0}
+.g{display:flex;gap:6px;flex-wrap:wrap}
+button{font:inherit;color:var(--tx);background:var(--pn);border:1px solid var(--bd);border-radius:8px;padding:8px 12px;min-height:44px;cursor:pointer}
+button[aria-pressed="true"]{background:var(--ac);color:var(--on);border-color:var(--ac);font-weight:700}
+button:disabled{opacity:.45;cursor:default}
+main{flex:1;display:flex;min-height:0}
+#cv{flex:1;min-width:0;position:relative;touch-action:none;cursor:grab}
+#cv canvas{display:block}
+aside{width:300px;box-sizing:border-box;padding:16px;border-left:1px solid var(--bd);background:var(--pn);overflow:auto;display:flex;flex-direction:column;gap:14px}
+h2{font-size:13px;margin:0 0 6px}
+dl{display:grid;grid-template-columns:1fr auto;gap:4px 10px;margin:0}
+dt{color:var(--mu)}dd{margin:0;font-family:ui-monospace,monospace}
+.bar{height:12px;border-radius:6px;background:linear-gradient(90deg,#30123b,#4664e6,#1ec8c8,#82e650,#fabe32,#c82814)}
+.sc{display:flex;justify-content:space-between;font:11px ui-monospace,monospace;color:var(--mu);margin-top:4px}
+.n{font-size:12px;color:var(--mu)}
+.k i{display:inline-block;width:18px;height:3px;margin-right:6px;vertical-align:middle}
+@media (max-width:820px){main{flex-direction:column}aside{width:auto;border-left:0;border-top:1px solid var(--bd);max-height:42%}}
+</style></head><body>
+<header><h1>電波伝搬 3D 可視化(簡易モデル)</h1>
+<div class="g" id="fb" role="group" aria-label="周波数"></div>
+<div class="g" id="vb" role="group" aria-label="表示"></div></header>
+<main><div id="cv"></div>
+<aside>
+<div><h2>送信点の空中線高</h2><div style="display:flex;gap:8px;align-items:center"><input type="range" id="hs" min="1" max="60" step="0.5" value="10" aria-label="送信点の空中線高(スライダー)" style="flex:1"><input type="number" id="hn" min="1" max="60" step="0.5" value="10" aria-label="送信点の空中線高(m)" style="width:72px;min-height:44px;box-sizing:border-box;font:inherit;color:var(--tx);background:var(--pn);border:1px solid var(--bd);border-radius:8px;padding:0 8px"><span>m</span></div><p class="n">受信点高は 1.5 m(地面の場もこの高さの面)。スライダーを離すと場を再計算します。</p></div>
+<div><h2>受信点(地面クリックで移動)</h2><dl>
+<dt>状態</dt><dd id="o1">-</dd><dt>受信電力</dt><dd id="o2">-</dd><dt>パス数</dt><dd id="o3">-</dd><dt>Tx–Rx 距離</dt><dd id="o4">-</dd><dt>第1フレネル 短半径</dt><dd id="o5">-</dd></dl></div>
+<div><h2>強度(1 m 自由空間比)</h2><div class="bar"></div><div class="sc"><span>-70</span><span>-50</span><span>-30</span><span>-10 dB</span></div></div>
+<div class="k n"><i style="background:#ffd166"></i>直接波<br><i style="background:#ff6b6b"></i>壁面反射<br><i style="background:#4dd0e1"></i>角回折<br><i style="background:#36d1c4;opacity:.5"></i>第1フレネルゾーン</div>
+<p class="n" id="st"></p>
+<p class="n">簡易モデル: 受信点高 1.5 m の水平面で、建物高を考慮した遮蔽判定のもと、直接波+1次反射(Γ=−0.6 固定)+垂直エッジの角回折(UTD を簡略化)を足し合わせています。屋上回折・材質・植生・地形は未実装です(空中線を屋根より高くすると直接波は通りますが、屋根すれすれの境界は屋上回折がないため不正確です)。50/300 MHz は位相を持つ複素場、2.4/5 GHz は干渉縞を平均した局所平均(電力和)です。ドラッグで回転、ホイールで拡大縮小。</p>
+</aside></main>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+<script>
+const FR=[{f:5e7,n:'50 MHz',c:1},{f:3e8,n:'300 MHz',c:1},{f:2.4e9,n:'2.4 GHz',c:0},{f:5e9,n:'5 GHz',c:0}];
+const A=120,N=320,H=A/2;
+const B=[[-18,-34,2,-10,24],[-18,10,6,34,16],[14,-34,38,-6,30],[16,8,40,36,20],[50,-20,58,20,12]];
+const TX={x:-48,z:0},E=.02,R=B.map(b=>[b[0]+E,b[1]+E,b[2]-E,b[3]-E]);
+let RX={x:8,z:-22},HT=10,HR=1.5,fi=2,view='env',phase=0,lam,k,coh,dirty=1;
+const sel=(id,arr,get,set)=>{const el=document.getElementById(id);arr.forEach((a,i)=>{const b=document.createElement('button');b.textContent=a;b.onclick=()=>set(i);el.appendChild(b)});return ()=>[...el.children].forEach((b,i)=>{b.setAttribute('aria-pressed',get()==i)})};
+let T0,T1;
+function hit(ax,az,bx,bz,r){let t0=0,t1=1;const dx=bx-ax,dz=bz-az;
+ for(let i=0;i<4;i++){const p=i==0?-dx:i==1?dx:i==2?-dz:dz,q=i==0?ax-r[0]:i==1?r[2]-ax:i==2?az-r[1]:r[3]-az;
+ if(p==0){if(q<0)return false}else{const t=q/p;if(p<0){if(t>t1)return false;if(t>t0)t0=t}else{if(t<t0)return false;if(t<t1)t1=t}}}
+ T0=t0;T1=t1;return true}
+const blk=(ax,az,ah,bx,bz,bh)=>{for(let i=0;i<R.length;i++)if(hit(ax,az,bx,bz,R[i])&&Math.min(ah+(bh-ah)*T0,ah+(bh-ah)*T1)<B[i][4])return true;return false};
+const inside=(x,z)=>B.some(b=>x>b[0]&&x<b[2]&&z>b[1]&&z<b[3]);
+const WL=[],CA=[];let CN=[];
+B.forEach(b=>{[[0,b[0],b[1],b[3],-1],[0,b[2],b[1],b[3],1],[1,b[1],b[0],b[2],-1],[1,b[3],b[0],b[2],1]].forEach(([t,c,lo,hi,n])=>{
+ const side=((t?TX.z:TX.x)-c)*n>0;if(side)WL.push({t,c,lo,hi,n,h:b[4],ix:t?TX.x:2*c-TX.x,iz:t?2*c-TX.z:TX.z})});
+ [[b[0],b[1]],[b[2],b[1]],[b[0],b[3]],[b[2],b[3]]].forEach(([x,z])=>CA.push({x,z}))});
+function build(){CN=[];CA.forEach(c=>{if(!blk(TX.x,TX.z,HT,c.x,c.z,HR))CN.push({x:c.x,z:c.z,d1:Math.hypot(c.x-TX.x,c.z-TX.z,HT-HR)})})}
+let RE,IM,PW;
+function calc(x,z,coll){RE=IM=PW=0;
+ const add=(len,a,ph,p,t)=>{if(coh){const q=-k*len+ph;RE+=Math.cos(q)*a;IM+=Math.sin(q)*a}PW+=a*a;if(coll)coll.push({p,t})};
+ if(!blk(TX.x,TX.z,HT,x,z,HR)){const d=Math.max(Math.hypot(x-TX.x,z-TX.z,HT-HR),.5);add(d,1/d,0,[[TX.x,TX.z,HT],[x,z,HR]],'d')}
+ for(const w of WL){if(((w.t?z:x)-w.c)*w.n<=0)continue;
+  const t=((w.t?w.iz:w.ix)-w.c)/((w.t?w.iz:w.ix)-(w.t?z:x));if(!(t>0&&t<1))continue;
+  const px=w.t?w.ix+t*(x-w.ix):w.c,pz=w.t?w.c:w.iz+t*(z-w.iz),o=w.t?px:pz;if(o<w.lo||o>w.hi)continue;
+  const s1=Math.hypot(px-TX.x,pz-TX.z),hp=HT+(HR-HT)*s1/(s1+Math.hypot(x-px,z-pz)+1e-9);if(hp>=w.h||blk(TX.x,TX.z,HT,px,pz,hp)||blk(px,pz,hp,x,z,HR))continue;
+  const L=Math.hypot(x-w.ix,z-w.iz,HT-HR);add(L,.6/Math.max(L,.5),Math.PI,[[TX.x,TX.z,HT],[px,pz,hp],[x,z,HR]],'r')}
+ for(const c of CN){if(blk(c.x,c.z,HR,x,z,HR))continue;const d2=Math.max(Math.hypot(x-c.x,z-c.z),.5),r=c.d1+d2;
+  add(r,.35*Math.sqrt(lam)/Math.sqrt(c.d1*d2*r),-Math.PI/4,[[TX.x,TX.z,HT],[c.x,c.z,HR],[x,z,HR]],'g')}}
+const RS=new Float32Array(N*N),IS=new Float32Array(N*N),PS=new Float32Array(N*N),IN=new Uint8Array(N*N);
+for(let j=0;j<N;j++)for(let i=0;i<N;i++)IN[j*N+i]=inside(-H+(i+.5)*A/N,-H+(j+.5)*A/N);
+function field(){for(let j=0;j<N;j++)for(let i=0;i<N;i++){const q=j*N+i;if(IN[q])continue;calc(-H+(i+.5)*A/N,-H+(j+.5)*A/N);RS[q]=RE;IS[q]=IM;PS[q]=PW}dirty=1}
+const ST=[[0,[48,18,59]],[.2,[70,100,230]],[.4,[30,200,200]],[.6,[130,230,80]],[.8,[250,190,50]],[1,[200,40,20]]],LUT=[];
+for(let i=0;i<256;i++){const t=i/255;let a=ST[0],b=ST[1];for(let s=0;s<5;s++)if(t>=ST[s][0]){a=ST[s];b=ST[s+1]}const u=(t-a[0])/(b[0]-a[0]);LUT.push(a[1].map((v,m)=>v+(b[1][m]-v)*u))}
+const cc=document.createElement('canvas');cc.width=cc.height=N;const cx=cc.getContext('2d'),img=cx.createImageData(N,N),D=img.data;
+function paint(){const cp=Math.cos(phase),sp=Math.sin(phase),wv=view=='wave'&&coh;
+ for(let q=0;q<N*N;q++){let r,g,b;
+  if(IN[q]){r=g=b=70}else{const amp=coh?Math.hypot(RS[q],IS[q]):Math.sqrt(PS[q]),db=20*Math.log10(amp+1e-9),t=Math.min(1,Math.max(0,(db+70)/60));
+   if(wv){const v=(RS[q]*cp-IS[q]*sp)/(amp+1e-9),f=.3+.7*t,e=v>0?[250,110,70]:[60,140,255],a=Math.abs(v);r=(20+(e[0]-20)*a)*f;g=(28+(e[1]-28)*a)*f;b=(48+(e[2]-48)*a)*f}
+   else{const c=LUT[Math.round(t*255)];r=c[0];g=c[1];b=c[2]}}
+  D[q*4]=r;D[q*4+1]=g;D[q*4+2]=b;D[q*4+3]=255}
+ cx.putImageData(img,0,0);tex.needsUpdate=true}
+const cv=document.getElementById('cv'),ren=new THREE.WebGLRenderer({antialias:true,alpha:true});cv.appendChild(ren.domElement);
+const sc=new THREE.Scene(),cam=new THREE.PerspectiveCamera(40,1,1,1000),tex=new THREE.CanvasTexture(cc);tex.magFilter=THREE.LinearFilter;
+const gr=new THREE.Mesh(new THREE.PlaneGeometry(A,A),new THREE.MeshBasicMaterial({map:tex}));gr.rotation.x=-Math.PI/2;sc.add(gr);
+sc.add(new THREE.AmbientLight(0xffffff,.75));const dl=new THREE.DirectionalLight(0xffffff,.6);dl.position.set(-60,120,80);sc.add(dl);
+B.forEach(b=>{const w=b[2]-b[0],d=b[3]-b[1],m=new THREE.Mesh(new THREE.BoxGeometry(w,b[4],d),new THREE.MeshLambertMaterial({color:0x7d8cab}));
+ m.position.set(b[0]+w/2,b[4]/2,b[1]+d/2);sc.add(m);const e=new THREE.LineSegments(new THREE.EdgesGeometry(m.geometry),new THREE.LineBasicMaterial({color:0x1a2540}));e.position.copy(m.position);sc.add(e)});
+const mast=new THREE.Mesh(new THREE.CylinderGeometry(.5,.5,1,8),new THREE.MeshBasicMaterial({color:0xffb347})),txm=new THREE.Mesh(new THREE.SphereGeometry(1.4,16,12),new THREE.MeshBasicMaterial({color:0xffb347}));sc.add(mast,txm);
+const rxm=new THREE.Mesh(new THREE.SphereGeometry(1.6,16,12),new THREE.MeshBasicMaterial({color:0x36d1c4}));sc.add(rxm);
+const rays=new THREE.Group(),ell=new THREE.Mesh(new THREE.SphereGeometry(1,40,24),new THREE.MeshBasicMaterial({color:0x36d1c4,transparent:true,opacity:.2,depthWrite:false}));sc.add(rays,ell);
+const CO={d:0xffd166,r:0xff6b6b,g:0x4dd0e1};
+function updRx(){rxm.position.set(RX.x,HR,RX.z);mast.scale.y=HT;mast.position.set(TX.x,HT/2,TX.z);txm.position.set(TX.x,HT,TX.z);rays.children.slice().forEach(o=>{o.geometry.dispose();rays.remove(o)});
+ const co=[];calc(RX.x,RX.z,co);co.forEach(c=>{const g=new THREE.BufferGeometry().setFromPoints(c.p.map(p=>new THREE.Vector3(p[0],p[2],p[1])));rays.add(new THREE.Line(g,new THREE.LineBasicMaterial({color:CO[c.t]})))});
+ const dx=RX.x-TX.x,dz=RX.z-TX.z,dy=HR-HT,Dd=Math.hypot(dx,dz,dy),a=(Dd+lam/2)/2,b=Math.sqrt(Math.max(a*a-Dd*Dd/4,0));
+ ell.scale.set(a,b,b);ell.position.set((TX.x+RX.x)/2,(HT+HR)/2,(TX.z+RX.z)/2);ell.quaternion.setFromUnitVectors(new THREE.Vector3(1,0,0),new THREE.Vector3(dx,dy,dz).normalize());
+ const p=coh?RE*RE+IM*IM:PW,los=co.some(c=>c.t=='d');
+ o1.textContent=los?'見通し内 (LOS)':'見通し外 (NLOS)';o2.textContent=(10*Math.log10(p+1e-12)).toFixed(1)+' dB';o3.textContent=co.length;o4.textContent=Dd.toFixed(1)+' m';o5.textContent=b.toFixed(2)+' m'}
+let th=.4,el=.8,Rd=150;
+function setCam(){cam.position.set(Rd*Math.cos(el)*Math.sin(th),Rd*Math.sin(el)+5,Rd*Math.cos(el)*Math.cos(th));cam.lookAt(0,5,0)}
+function size(){const w=cv.clientWidth,h=cv.clientHeight;ren.setSize(w,h);cam.aspect=w/h;cam.updateProjectionMatrix()}
+new ResizeObserver(size).observe(cv);
+let dr=null;cv.onpointerdown=e=>{dr={x:e.clientX,y:e.clientY,m:0};cv.setPointerCapture(e.pointerId)};
+cv.onpointermove=e=>{if(!dr)return;const dx=e.clientX-dr.x,dy=e.clientY-dr.y;dr.m+=Math.abs(dx)+Math.abs(dy);th-=dx*.006;el=Math.min(1.5,Math.max(.15,el+dy*.006));dr.x=e.clientX;dr.y=e.clientY;setCam()};
+cv.onpointerup=e=>{if(dr&&dr.m<6){const r=cv.getBoundingClientRect(),rc=new THREE.Raycaster(),v=new THREE.Vector3();
+ rc.setFromCamera(new THREE.Vector2((e.clientX-r.left)/r.width*2-1,-((e.clientY-r.top)/r.height)*2+1),cam);
+ if(rc.ray.intersectPlane(new THREE.Plane(new THREE.Vector3(0,1,0),0),v)&&Math.abs(v.x)<H&&Math.abs(v.z)<H&&!inside(v.x,v.z)){RX={x:v.x,z:v.z};updRx()}}dr=null};
+cv.onwheel=e=>{e.preventDefault();Rd=Math.min(300,Math.max(40,Rd*(1+e.deltaY*.001)));setCam()};
+const showF=sel('fb',FR.map(f=>f.n),()=>fi,i=>{fi=i;setF()}),showV=sel('vb',['局所平均(|E|)','波面 Re(E·e^jωt)'],()=>view=='env'?0:1,i=>{view=i?'wave':'env';dirty=1;showV()});
+const vb=document.getElementById('vb');
+function setF(){const F=FR[fi];lam=3e8/F.f;k=2*Math.PI/lam;coh=F.c;if(!coh)view='env';vb.children[1].disabled=!coh;
+ st.textContent='計算中…';showF();showV();setTimeout(()=>{build();field();updRx();st.textContent=coh?'複素場(位相あり)':'局所平均(電力和)。縞は平均して表示';},20)}
+const hs=document.getElementById('hs'),hn=document.getElementById('hn');
+const setH=v=>{v=Math.min(60,Math.max(1,+v||1));HT=v;hs.value=hn.value=v;build();updRx()};
+hs.oninput=()=>setH(hs.value);hn.oninput=()=>setH(hn.value);
+hs.onchange=hn.onchange=()=>{st.textContent='計算中…';setTimeout(()=>{field();st.textContent=coh?'複素場(位相あり)':'局所平均(電力和)。縞は平均して表示'},20)};
+let last=performance.now();
+(function loop(t){const dt=(t-last)/1000;last=t;if(view=='wave'&&coh){phase+=dt*3;dirty=1}if(dirty){paint();dirty=0}ren.render(sc,cam);requestAnimationFrame(loop)})(last);
+setCam();size();setF();
+</script></body></html>
