@@ -1,0 +1,1416 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>電波伝搬 3D 可視化 + 国土地理院地図連携</title>
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
+<style>
+:root {
+  --bg: #f3f5f9;
+  --pn: #ffffff;
+  --pn-sub: #f8fafc;
+  --bd: #d3d9e5;
+  --tx: #14213a;
+  --mu: #52607a;
+  --ac: #0b8f84;
+  --on: #ffffff;
+  --warn: #d97706;
+  box-sizing: border-box;
+  padding-top: env(safe-area-inset-top, 0px);
+  padding-bottom: env(safe-area-inset-bottom, 0px);
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --bg: #0b1220;
+    --pn: #121a2b;
+    --pn-sub: #172238;
+    --bd: #243049;
+    --tx: #e6ecf5;
+    --mu: #9fb0c9;
+    --ac: #36d1c4;
+    --on: #06241f;
+    --warn: #fbbf24;
+  }
+}
+:root[data-theme="dark"] {
+  --bg: #0b1220;
+  --pn: #121a2b;
+  --pn-sub: #172238;
+  --bd: #243049;
+  --tx: #e6ecf5;
+  --mu: #9fb0c9;
+  --ac: #36d1c4;
+  --on: #06241f;
+  --warn: #fbbf24;
+}
+html, body { height: 100%; margin: 0; }
+body {
+  background: var(--bg);
+  color: var(--tx);
+  font: 13.5px/1.55 "Noto Sans JP", system-ui, -apple-system, sans-serif;
+  display: flex;
+  flex-direction: column;
+}
+header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px 16px;
+  padding: 10px 16px;
+  border-bottom: 1px solid var(--bd);
+  background: var(--pn);
+}
+h1 { font-size: 15px; margin: 0 auto 0 0; font-weight: 700; }
+.g { display: flex; gap: 5px; flex-wrap: wrap; align-items: center; }
+button, select, input[type=text] {
+  font: inherit;
+  color: var(--tx);
+  background: var(--pn);
+  border: 1px solid var(--bd);
+  border-radius: 7px;
+  padding: 6px 11px;
+  min-height: 36px;
+  cursor: pointer;
+}
+input[type=text] { cursor: text; }
+button:hover:not(:disabled), select:hover, input[type=text]:hover { border-color: var(--ac); }
+button[aria-pressed="true"] {
+  background: var(--ac);
+  color: var(--on);
+  border-color: var(--ac);
+  font-weight: 700;
+}
+button:disabled { opacity: .45; cursor: default; }
+button.sm, select.sm, input[type=text].sm { min-height: 32px; padding: 4px 9px; font-size: 12px; }
+main { flex: 1; display: flex; min-height: 0; position: relative; }
+.stage { flex: 1; min-width: 0; position: relative; overflow: hidden; }
+#cv { width: 100%; height: 100%; touch-action: none; cursor: grab; }
+#cv:active { cursor: grabbing; }
+#gsiMap { position: absolute; inset: 0; display: none; z-index: 2; }
+
+.hud {
+  position: absolute;
+  left: 12px;
+  top: 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  pointer-events: none;
+  z-index: 500;
+  max-width: calc(100% - 24px);
+}
+.badge {
+  background: color-mix(in srgb, var(--pn) 90%, transparent);
+  backdrop-filter: blur(6px);
+  border: 1px solid var(--bd);
+  border-radius: 8px;
+  padding: 6px 11px;
+  font-size: 12px;
+  color: var(--tx);
+  box-shadow: 0 2px 8px rgba(0,0,0,.12);
+}
+.badge.mode-tx {
+  border-color: var(--warn);
+  color: var(--warn);
+  font-weight: 700;
+}
+.hud-bottom {
+  position: absolute;
+  left: 12px;
+  bottom: 12px;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  align-items: center;
+  z-index: 500;
+}
+.map-panel {
+  background: color-mix(in srgb, var(--pn) 92%, transparent);
+  backdrop-filter: blur(6px);
+  border: 1px solid var(--bd);
+  border-radius: 8px;
+  padding: 5px 10px;
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  font-size: 12px;
+  box-shadow: 0 2px 8px rgba(0,0,0,.12);
+}
+
+aside {
+  width: 345px;
+  box-sizing: border-box;
+  padding: 14px;
+  border-left: 1px solid var(--bd);
+  background: var(--pn);
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+.card {
+  background: var(--pn-sub);
+  border: 1px solid var(--bd);
+  border-radius: 9px;
+  padding: 10px 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+h2 {
+  font-size: 12.5px;
+  margin: 0;
+  color: var(--tx);
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+.coord-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; }
+.field { display: flex; flex-direction: column; gap: 2px; font-size: 11px; color: var(--mu); }
+.field input {
+  width: 100%;
+  box-sizing: border-box;
+  min-height: 32px;
+  font: 12.5px ui-monospace, monospace;
+  color: var(--tx);
+  background: var(--pn);
+  border: 1px solid var(--bd);
+  border-radius: 6px;
+  padding: 3px 6px;
+}
+dl { display: grid; grid-template-columns: 1fr auto; gap: 4px 10px; margin: 0; font-size: 12.5px; }
+dt { color: var(--mu); }
+dd { margin: 0; font-family: ui-monospace, monospace; font-weight: 600; }
+.bar {
+  height: 10px;
+  border-radius: 5px;
+  background: linear-gradient(90deg, #30123b, #4664e6, #1ec8c8, #82e650, #fabe32, #c82814);
+}
+.sc { display: flex; justify-content: space-between; font: 11px ui-monospace, monospace; color: var(--mu); }
+.n { font-size: 11.5px; color: var(--mu); margin: 0; }
+code.cmd {
+  display: block;
+  background: var(--pn);
+  border: 1px solid var(--bd);
+  border-radius: 6px;
+  padding: 6px 8px;
+  font: 11px/1.45 ui-monospace, monospace;
+  word-break: break-all;
+  user-select: all;
+}
+label.chk { display: flex; gap: 7px; align-items: center; font-size: 12.5px; cursor: pointer; min-height: 26px; }
+input[type=file] { font-size: 12px; max-width: 100%; }
+
+@media (max-width: 860px) {
+  main { flex-direction: column; }
+  aside { width: auto; border-left: 0; border-top: 1px solid var(--bd); max-height: 46%; }
+}
+</style>
+</head>
+<body>
+<header>
+  <h1>電波伝搬 3D 可視化 + 国土地理院地図</h1>
+  <div class="g" id="modeSwitch" role="group" aria-label="表示画面切替">
+    <button id="btn3d" class="sm" aria-pressed="true">3D 伝搬ビュー</button>
+    <button id="btnMap" class="sm" aria-pressed="false">国土地理院地図</button>
+  </div>
+  <div class="g" id="fb" role="group" aria-label="周波数"></div>
+  <div class="g" id="vb" role="group" aria-label="表示モード"></div>
+  <button id="thm" class="sm">テーマ切替</button>
+</header>
+
+<main>
+  <div class="stage">
+    <div id="cv"></div>
+    <div id="gsiMap"></div>
+    <div class="hud">
+      <div id="modeBadge" class="badge">操作: クリックで <b>受信点(Rx)</b> 移動 / ドラッグで視点回転</div>
+      <div id="hoverBadge" class="badge" style="display:none"></div>
+    </div>
+    <div class="hud-bottom" id="mapControls" style="display:none">
+      <select id="gsiTile" class="sm" aria-label="国土地理院タイル種別">
+        <option value="std">地理院タイル: 標準地図</option>
+        <option value="pale">地理院タイル: 淡色地図</option>
+        <option value="photo">地理院タイル: 空中写真</option>
+      </select>
+      <div class="map-panel">
+        <label class="chk" style="min-height:auto"><input type="checkbox" id="hmChk" checked> ヒートマップ重畳</label>
+        <span style="color:var(--mu)">透過</span>
+        <input type="range" id="hmAlpha" min="0.1" max="0.9" step="0.05" value="0.6" style="width:70px" aria-label="ヒートマップ不透明度">
+      </div>
+      <button id="centerTx" class="sm">送信点へ中心移動</button>
+    </div>
+  </div>
+
+  <aside>
+    <div class="card">
+      <h2>
+        <span>建物データ・原点</span>
+        <span class="g">
+          <button id="fetchFromTx" class="sm">Tx起点で建物取得</button>
+          <button id="rstDemo" class="sm">デモに戻す</button>
+          <button id="saveDemo" class="sm">デモ用に保存</button>
+          <button id="clearCache" class="sm">キャッシュ消去</button>
+          <p class="n" id="cacheInfo"></p>
+        </span>
+      </h2>
+      <input type="file" id="fl" accept=".json,application/json" multiple aria-label="PLATEAU 変換済み JSON を選択(複数可)">
+      <p class="n" id="dn"></p>
+      <p class="n" id="origInfo"></p>
+      <label class="chk"><input type="checkbox" id="autoOrigin" checked> エリア外(±500m超)Tx指定時に新原点へ切替</label>
+      <label class="field">周辺建物取得URL (任意: {lat},{lon},{half})
+        <input type="text" id="bldgApiUrl" class="sm" placeholder="例: /api/buildings?lat={lat}&lon={lon}&half={half}">
+      </label>
+    </div>
+
+    <div class="card">
+      <h2>地形(標高)</h2>
+      <label class="chk"><input type="checkbox" id="terrOnC" checked> 標高(地理院 DEM)を使う</label>
+      <label class="chk"><input type="checkbox" id="tcol"> 標高の色分け+等高線で表示</label>
+      <p class="n" id="terrInfo"></p>
+      <p class="n">表示は実寸(強調なし)。計算では、Tx–Rx 間の地形の張り出しを単一ナイフエッジとして全経路に掛けます。建物は地表からの高さです。</p>
+    </div>
+
+    <div class="card">
+      <h2>送信点 (Tx) <button id="txb" class="sm" aria-pressed="false">クリックで送信点指定</button></h2>
+      <div class="coord-grid">
+        <label class="field">X (東) [m]<input type="number" id="txX" step="1"></label>
+        <label class="field">Z (南) [m]<input type="number" id="txZ" step="1"></label>
+        <label class="field">高さ [m]<input type="number" id="hn" min="1" max="60" step="0.5" value="10"></label>
+      </div>
+      <input type="range" id="hs" min="1" max="60" step="0.5" value="10" aria-label="送信点の空中線高">
+      <p class="n" id="txGeo">緯度・経度: -</p>
+      <code class="cmd" id="plateauCmd">-</code>
+    </div>
+
+    <div class="card">
+      <h2>受信点 (Rx)</h2>
+      <div class="coord-grid">
+        <label class="field">X (東) [m]<input type="number" id="rxX" step="0.5"></label>
+        <label class="field">Z (南) [m]<input type="number" id="rxZ" step="0.5"></label>
+        <label class="field">高さ [m]<input type="number" id="hrN" min="0.5" max="30" step="0.5" value="1.5"></label>
+      </div>
+      <p class="n" id="rxGeo">緯度・経度: -</p>
+      <dl>
+        <dt>見通し状態</dt><dd id="o1">-</dd>
+        <dt>受信電力 (1m比)</dt><dd id="o2">-</dd>
+        <dt>到達パス数</dt><dd id="o3">-</dd>
+        <dt>Tx–Rx 距離</dt><dd id="o4">-</dd>
+        <dt>第1フレネル短半径</dt><dd id="o5">-</dd>
+      </dl>
+    </div>
+
+    <div class="card">
+      <h2>表示レイヤー (3D)</h2>
+      <label class="chk"><input type="checkbox" id="sg" checked> 大地反射 (2波モデル考慮)</label>
+      <label class="chk"><input type="checkbox" id="sv" checked> 垂直断面 (Tx–Rx 鉛直面)</label>
+      <label class="chk"><input type="checkbox" id="sr" checked> 到達レイ (経路線)</label>
+      <label class="chk"><input type="checkbox" id="se" checked> 第1フレネルゾーン</label>
+    </div>
+
+    <div class="card">
+      <h2>電界強度 (1 m 自由空間比)</h2>
+      <div class="bar"></div>
+      <div class="sc"><span>-70</span><span>-50</span><span>-30</span><span>-10 dB</span></div>
+      <p class="n" id="st"></p>
+    </div>
+  </aside>
+</main>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+<script>
+const FR = [
+  { f: 5e7, n: '50 MHz', c: 1 },
+  { f: 3e8, n: '300 MHz', c: 1 },
+  { f: 2.4e9, n: '2.4 GHz', c: 0 },
+  { f: 5e9, n: '5 GHz', c: 0 }
+];
+const A = 1000, N = 400, H = A / 2, COORD_MAX = 5000;
+const EG = 100, ES = A / EG;   // 標高グリッド(10 m 間隔)
+const DEMO = [
+  [-18, -34, 2, -10, 24],
+  [-18, 10, 6, 34, 16],
+  [14, -34, 38, -6, 30],
+  [16, 8, 40, 36, 20],
+  [50, -20, 58, 20, 12]
+].map(b => ({ p: [[b[0], b[1]], [b[2], b[1]], [b[2], b[3]], [b[0], b[3]]], h: b[4], s: 'DEMO' }));
+
+let ORIGIN = { lat: 35.68, lon: 139.76 };
+let ALL_WORLD_BLDGS = [];
+let JSON_POOL = [];
+let FETCHED = [], POOL_KEYS = new Set();   // 取得済み領域 / 重複排除キー
+let BL = [], WL = [], CA = [], CN = [], IV = [];
+const CS = 40, RW = 150, RC = 100; let GN = 0, GB = [], GWc = [], GCc = [], WNT = [], CNT = [], stampB = new Int32Array(0), stampT = 0;
+const candA = [], candB = [], candW = [], candC = [];
+let TX = { x: -48, z: 0 }, RX = { x: 8, z: -22 }, HT = 10, HR = 1.5;
+let fi = 2, view = 'env', phase = 0, freq = 2.4e9, lam, k, coh, dirty = 1, txMode = false, activeScreen = '3d';
+let lastMapOverlayMs = 0;
+const IN = new Uint8Array(N * N);
+
+function localToLatLon(x, z, orig = ORIGIN) {
+  const kx = 111320.0 * Math.cos(orig.lat * Math.PI / 180);
+  const kz = 110574.0;
+  return { lat: orig.lat - z / kz, lon: orig.lon + x / kx };
+}
+function latLonToLocal(lat, lon, orig = ORIGIN) {
+  const kx = 111320.0 * Math.cos(orig.lat * Math.PI / 180);
+  const kz = 110574.0;
+  return { x: (lon - orig.lon) * kx, z: -(lat - orig.lat) * kz };
+}
+function getDomainBounds() {
+  const nw = localToLatLon(-H, -H);
+  const se = localToLatLon(H, H);
+  return L.latLngBounds([se.lat, nw.lon], [nw.lat, se.lon]);
+}
+
+const poolKey = (ll, h) => ll[0].lat.toFixed(6) + ',' + ll[0].lon.toFixed(6) + '|' + h;
+function registerWorldBuildings(list, orig) {
+  const added = [];
+  for (const b of list) {
+    const ll = b.p.map(([x, z]) => localToLatLon(x, z, orig)), k = poolKey(ll, b.h);
+    if (POOL_KEYS.has(k)) continue;
+    POOL_KEYS.add(k); added.push({ latlngs: ll, h: b.h, s: b.s || null });
+  }
+  ALL_WORLD_BLDGS = ALL_WORLD_BLDGS.concat(added); savePoolSoon();
+}
+
+// ===== キャッシュ(IndexedDB): 取得した建物・標高タイルを自動保存し、次回起動時に復元 =====
+const idb = (() => {
+  let p = null;
+  const open = () => p || (p = new Promise((res, rej) => { try { const r = indexedDB.open('rfviz', 1); r.onupgradeneeded = () => r.result.createObjectStore('kv'); r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error); } catch (e) { rej(e); } }));
+  const tx = async (mode, f) => { try { const db = await open(); return await new Promise((res, rej) => { const t = db.transaction('kv', mode), q = f(t.objectStore('kv')); t.oncomplete = () => res(q && q.result); t.onerror = () => rej(t.error); }); } catch (_) { return undefined; } };
+  return { get: k => tx('readonly', o => o.get(k)), set: (k, v) => tx('readwrite', o => o.put(v, k)), clear: () => tx('readwrite', o => o.clear()) };
+})();
+const DEMC = new Map();   // 標高タイル 'z/x/y' -> Float32Array
+let saveT = 0;
+function savePoolSoon() { clearTimeout(saveT); saveT = setTimeout(async () => { await idb.set('pool', { v: 1, bldgs: ALL_WORLD_BLDGS, fetched: FETCHED, origin: ORIGIN }); updCacheInfo(); }, 1500); }
+function updCacheInfo() { cacheInfo.textContent = `キャッシュ: 建物 ${ALL_WORLD_BLDGS.length} 棟 / 取得領域 ${FETCHED.length} / 標高タイル ${[...DEMC.values()].filter(Boolean).length}`; }
+async function loadPool() {
+  const d = await idb.get('pool');
+  if (!d || !Array.isArray(d.bldgs) || !d.bldgs.length) return null;
+  ALL_WORLD_BLDGS = d.bldgs; FETCHED = d.fetched || []; POOL_KEYS = new Set(ALL_WORLD_BLDGS.map(wb => poolKey(wb.latlngs, wb.h)));
+  return d.origin || null;
+}
+function covered(lat, lon, half) {   // 指定領域が取得済み領域でほぼ覆われているか
+  const kx = 111320 * Math.cos(lat * Math.PI / 180), kz = 110574;
+  for (let a = -3; a <= 3; a++) for (let b = -3; b <= 3; b++) {
+    const la = lat + (a / 3) * half / kz, lo = lon + (b / 3) * half / kx;
+    if (!FETCHED.some(r => Math.abs(la - r.lat) * kz <= r.half + 1 && Math.abs(lo - r.lon) * 111320 * Math.cos(r.lat * Math.PI / 180) <= r.half + 1)) return false;
+  }
+  return true;
+}
+// ===== デモ用の保存/読込(建物・取得領域・標高タイル・視点を1ファイルに) =====
+function b64(f) { const u = new Uint8Array(f.buffer, f.byteOffset, f.byteLength); let t = ''; for (let i = 0; i < u.length; i += 0x8000) t += String.fromCharCode.apply(null, u.subarray(i, i + 0x8000)); return btoa(t); }
+function unb64(t) { const a = atob(t), u = new Uint8Array(a.length); for (let i = 0; i < a.length; i++) u[i] = a.charCodeAt(i); return new Float32Array(u.buffer); }
+function buildDemo() {
+  const dem = {}; DEMC.forEach((v, k) => { if (v) dem[k] = b64(v); });
+  return { type: 'rf-demo', v: 1, saved: new Date().toISOString(), origin: ORIGIN, state: { TX, RX, HT, HR, fi, view, terrOn }, fetched: FETCHED,
+    buildings: ALL_WORLD_BLDGS.map(wb => ({ ll: wb.latlngs.map(l => [+l.lat.toFixed(7), +l.lon.toFixed(7)]), h: wb.h, s: wb.s })), dem };
+}
+async function importDemo(d) {
+  for (const b of d.buildings) {
+    const ll = b.ll.map(([lat, lon]) => ({ lat, lon })), k = poolKey(ll, b.h);
+    if (!POOL_KEYS.has(k)) { POOL_KEYS.add(k); ALL_WORLD_BLDGS.push({ latlngs: ll, h: b.h, s: b.s || null }); }
+  }
+  (d.fetched || []).forEach(r => FETCHED.push(r));
+  for (const [k, t] of Object.entries(d.dem || {})) { const v = unb64(t); DEMC.set(k, v); idb.set('dem/' + k, v); }
+  savePoolSoon();
+  await switchOriginTo(d.origin, 'デモ読込');
+  const st0 = d.state || {};
+  if (st0.TX && st0.RX) {
+    TX = st0.TX; RX = st0.RX; HT = st0.HT || HT; HR = st0.HR || HR; hs.value = hn.value = HT;
+    if (typeof st0.fi === 'number') fi = st0.fi; if (st0.view) view = st0.view;
+    if (typeof st0.terrOn === 'boolean') { terrOn = st0.terrOn; terrOnC.checked = terrOn; }
+    setF();
+  }
+  updCacheInfo();
+}
+
+function extractBuildingsAround(newOrig) {
+  const kx = 111320.0 * Math.cos(newOrig.lat * Math.PI / 180);
+  const kz = 110574.0;
+  const res = [];
+  for (const wb of ALL_WORLD_BLDGS) {
+    const pts = wb.latlngs.map(ll => [
+      +((ll.lon - newOrig.lon) * kx).toFixed(2),
+      +(-(ll.lat - newOrig.lat) * kz).toFixed(2)
+    ]);
+    const xs = pts.map(q => q[0]), zs = pts.map(q => q[1]);
+    if (Math.max(...xs) < -H || Math.min(...xs) > H || Math.max(...zs) < -H || Math.min(...zs) > H) continue;
+    res.push({ p: pts, h: wb.h, s: wb.s });
+  }
+  return res;
+}
+
+// OpenStreetMap (Overpass API) から建物外形を取得。高さ: height タグ > building:levels×3.3 m > 既定 10 m
+async function fetchOSM(orig) {
+  const m = 12, dLat = (H + m) / 110574.0, dLon = (H + m) / (111320.0 * Math.cos(orig.lat * Math.PI / 180));
+  const q = `[out:json][timeout:90];way["building"](${orig.lat - dLat},${orig.lon - dLon},${orig.lat + dLat},${orig.lon + dLon});out geom;`;
+  const ctl = new AbortController(), tm = setTimeout(() => ctl.abort(), 100000);
+  try {
+    const r = await fetch('https://overpass-api.de/api/interpreter', { method: 'POST', body: 'data=' + encodeURIComponent(q), headers: { 'Content-Type': 'application/x-www-form-urlencoded' }, signal: ctl.signal });
+    if (!r.ok) throw new Error('HTTP ' + r.status);
+    const d = await r.json(), out = [];
+    for (const e of d.elements || []) {
+      if (!e.geometry || e.geometry.length < 4) continue;
+      const t = e.tags || {};
+      let h = parseFloat(String(t.height || '').replace(',', '.'));
+      if (!(h > 0)) { const lv = parseFloat(t['building:levels']); h = lv > 0 ? lv * 3.3 : 10; }
+      const p = e.geometry.map(g => { const l = latLonToLocal(g.lat, g.lon, orig); return [+l.x.toFixed(2), +l.z.toFixed(2)]; });
+      if (p[0][0] === p[p.length - 1][0] && p[0][1] === p[p.length - 1][1]) p.pop();
+      if (p.length >= 3) out.push({ p, h, s: 'osm' });
+    }
+    return out;
+  } finally { clearTimeout(tm); }
+}
+
+// 新原点 (newOrig) へ切り替える（RXの地理座標を維持したまま新座標系へ再投影）
+async function switchOriginTo(newOrig, reasonLabel) {
+  const prevRxLatLon = localToLatLon(RX.x, RX.z, ORIGIN);
+
+  const shifted = extractBuildingsAround(newOrig);
+  let matchedSource = null;
+  for (const item of JSON_POOL) {
+    if (!item.origin) continue;
+    const dLat = (item.origin.lat - newOrig.lat) * 110574.0;
+    const dLon = (item.origin.lon - newOrig.lon) * 111320.0 * Math.cos(newOrig.lat * Math.PI / 180);
+    if (Math.hypot(dLon, dLat) <= H + (item.half || 60)) {
+      matchedSource = item.source || 'JSON';
+    }
+  }
+
+  ORIGIN = { lat: newOrig.lat, lon: newOrig.lon };
+  gsiMap.setView([ORIGIN.lat, ORIGIN.lon], Math.min(gsiMap.getZoom(), 17));
+
+  const reprojectedRx = latLonToLocal(prevRxLatLon.lat, prevRxLatLon.lon, ORIGIN);
+  const nextRx = {
+    x: clampCoord(reprojectedRx.x),
+    z: clampCoord(reprojectedRx.z)
+  };
+
+  let apiFail = '', osmFail = '';
+  const urlTpl = bldgApiUrl.value.trim();
+  const hit = shifted.length > 0 && covered(newOrig.lat, newOrig.lon, H);   // 取得済み領域ならネットワークに行かない
+  if (hit) matchedSource = 'キャッシュ';
+  if (urlTpl && !hit) {
+    const url = urlTpl
+      .replace('{lat}', ORIGIN.lat.toFixed(6))
+      .replace('{lon}', ORIGIN.lon.toFixed(6))
+      .replace('{half}', String(H));
+    try {
+      st.textContent = '周辺建物データを取得中…';
+      const resp = await fetch(url);
+      if (!resp.ok) { apiFail = 'API応答 HTTP ' + resp.status; try { const j = await resp.clone().json(); if (j && j.error) apiFail += ': ' + j.error; } catch (_) {} }
+      if (resp.ok) {
+        const data = await resp.json();
+        const apiList = Array.isArray(data) ? data : (Array.isArray(data.buildings) ? data.buildings : []);
+        const valid = apiList.filter(b => b.p && b.p.length >= 3 && b.h > 0);
+        if (valid.length) {
+          registerWorldBuildings(valid, ORIGIN); FETCHED.push({ lat: ORIGIN.lat, lon: ORIGIN.lon, half: H, source: (data && data.source) || 'API' });
+          TX = { x: 0, z: 0 };
+          RX = nextRx;
+          setB(valid, `${reasonLabel} (${(data && data.source) || 'API'}): ${valid.length} 棟`, false);
+          if (inside(RX.x, RX.z, HR)) dn.textContent += ' ※Rxが建物内と重複';
+          setCam();
+          recalc();
+          return;
+        }
+      }
+    } catch (e) { apiFail = 'API取得失敗(' + ((e && e.message) || e) + ')'; }
+  }
+
+  if (!shifted.length) {
+    try {
+      st.textContent = 'OpenStreetMap から建物を取得中…';
+      const osm = await fetchOSM(ORIGIN);
+      if (osm.length) {
+        registerWorldBuildings(osm, ORIGIN); FETCHED.push({ lat: ORIGIN.lat, lon: ORIGIN.lon, half: H, source: 'OSM' });
+        TX = { x: 0, z: 0 };
+        RX = nextRx;
+        setB(osm, `${reasonLabel} (OpenStreetMap): ${osm.length} 棟 ※PLATEAU ではありません。高さは推定を含みます © OpenStreetMap contributors`, false);
+        if (inside(RX.x, RX.z, HR)) dn.textContent += ' ※Rxが建物内と重複';
+        setCam();
+        recalc();
+        return;
+      }
+      osmFail = 'OSM にもこの範囲の建物がありません';
+    } catch (e) { osmFail = 'OSM取得失敗(' + ((e && e.message) || e) + ')'; }
+  }
+  TX = { x: 0, z: 0 };
+  RX = nextRx;
+  const srcNote = matchedSource ? `${matchedSource} 付近` : '相対座標変換';
+  setB(shifted, `${reasonLabel} (${srcNote}): 周辺 ${shifted.length} 棟` + (apiFail ? ' ※' + apiFail : '') + (osmFail ? ' ※' + osmFail : '') + (urlTpl || hit ? '' : ' ※取得URL未設定: 読み込み済み JSON のみ使用') + (shifted.length ? '' : ' ※この周辺の建物データなし。該当地域の JSON を読み込んでください'), false);
+  if (inside(RX.x, RX.z, HR)) dn.textContent += ' ※Rxが建物内と重複';
+  setCam();
+  recalc();
+}
+
+// 現在の送信点(Tx)を起点(原点)として建物データを取得・切替
+async function fetchBuildingsFromTx() {
+  const txLatLon = localToLatLon(TX.x, TX.z, ORIGIN);
+  fetchFromTx.disabled = true;
+  try {
+    await switchOriginTo(txLatLon, 'Tx起点取得');
+  } finally {
+    fetchFromTx.disabled = false;
+  }
+}
+fetchFromTx.onclick = () => fetchBuildingsFromTx();
+terrOnC.onchange = async () => { terrOn = terrOnC.checked; if (terrOn) await ensureElev(); else applyTerrain(); recalc(); };
+tcol.onchange = () => { tcolOn = tcol.checked; dirty = 1; };
+// plateau_server.py 経由(http://127.0.0.1:8765/)で開いた場合は PLATEAU を自動取得
+const isHttp = /^https?:$/.test(location.protocol);
+if (isHttp && !bldgApiUrl.value) bldgApiUrl.value = '/api/buildings?lat={lat}&lon={lon}&half={half}';
+saveDemo.onclick = () => {
+  const blob = new Blob([JSON.stringify(buildDemo())], { type: 'application/json' }), a = document.createElement('a');
+  a.href = URL.createObjectURL(blob); a.download = 'rf-demo-' + new Date().toISOString().slice(0, 16).replace(/[-:T]/g, '') + '.json';
+  document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 5000);
+};
+clearCache.onclick = async () => { await idb.clear(); ALL_WORLD_BLDGS = []; FETCHED = []; POOL_KEYS = new Set(); DEMC.clear(); updCacheInfo(); };
+// 前回のキャッシュを復元。無ければ(サーバ経由なら)現在の Tx 周辺を自動取得
+loadPool().then(o => o ? switchOriginTo(o, 'キャッシュ復元') : (isHttp ? fetchBuildingsFromTx() : null)).then(updCacheInfo);
+
+const sel = (id, arr, get, set) => {
+  const el = document.getElementById(id);
+  arr.forEach((a, i) => {
+    const b = document.createElement('button');
+    b.className = 'sm';
+    b.textContent = a;
+    b.onclick = () => set(i);
+    el.appendChild(b);
+  });
+  return () => [...el.children].forEach((b, i) => b.setAttribute('aria-pressed', get() == i));
+};
+
+function prep(l) {
+  return l.map(b => {
+    const p = b.p.map(q => [+q[0], +q[1]]);
+    let a = 0;
+    for (let i = 0; i < p.length; i++) {
+      const q = p[(i + 1) % p.length];
+      a += p[i][0] * q[1] - q[0] * p[i][1];
+    }
+    if (a < 0) p.reverse();
+    const xs = p.map(q => q[0]), zs = p.map(q => q[1]);
+    return { p, h: b.h, s: b.s || null, bb: [Math.min(...xs), Math.min(...zs), Math.max(...xs), Math.max(...zs)] };
+  });
+}
+
+function pip(x, z, P) {
+  let c = false;
+  for (let i = 0, j = P.length - 1; i < P.length; j = i++) {
+    const a = P[i], b = P[j];
+    if ((a[1] > z) != (b[1] > z) && x < (b[0] - a[0]) * (z - a[1]) / (b[1] - a[1]) + a[0]) c = !c;
+  }
+  return c;
+}
+const gcell = v => Math.min(GN - 1, Math.max(0, Math.floor((v + H) / CS)));
+function indexB() {
+  GN = Math.ceil(A / CS); GB = Array.from({ length: GN * GN }, () => []);
+  BL.forEach((b, i) => { for (let cz = gcell(b.bb[1]); cz <= gcell(b.bb[3]); cz++) for (let cx = gcell(b.bb[0]); cx <= gcell(b.bb[2]); cx++) GB[cz * GN + cx].push(i); });
+  stampB = new Int32Array(BL.length); stampT = 0;
+}
+// 線分 (a→b) が通るセルの建物番号を重複なく列挙
+function segCands(ax, az, bx, bz, out) {
+  out.length = 0; stampT++;
+  let cx = Math.floor((ax + H) / CS), cz = Math.floor((az + H) / CS);
+  const ex = Math.floor((bx + H) / CS), ez = Math.floor((bz + H) / CS), dx = bx - ax, dz = bz - az, sx = dx > 0 ? 1 : -1, sz = dz > 0 ? 1 : -1;
+  let tx = dx !== 0 ? (((dx > 0 ? cx + 1 : cx) * CS - H) - ax) / dx : 1e9, tz = dz !== 0 ? (((dz > 0 ? cz + 1 : cz) * CS - H) - az) / dz : 1e9;
+  const ddx = dx !== 0 ? CS / Math.abs(dx) : 1e9, ddz = dz !== 0 ? CS / Math.abs(dz) : 1e9;
+  for (let n = 0; n < 400; n++) {
+    if (cx >= 0 && cz >= 0 && cx < GN && cz < GN) { const c = GB[cz * GN + cx]; for (let q = 0; q < c.length; q++) { const i = c[q]; if (stampB[i] !== stampT) { stampB[i] = stampT; out.push(i); } } }
+    if (cx === ex && cz === ez) break;
+    if (tx < tz) { cx += sx; tx += ddx; } else { cz += sz; tz += ddz; }
+  }
+}
+function nearIdx(grid, x, z, R, out) {
+  const x0 = gcell(x - R), x1 = gcell(x + R), z0 = gcell(z - R), z1 = gcell(z + R);
+  for (let cz = z0; cz <= z1; cz++) for (let cx = x0; cx <= x1; cx++) { const c = grid[cz * GN + cx]; for (let q = 0; q < c.length; q++) out.push(c[q]); }
+}
+const inside = (x, z, hh) => {
+  const cx = Math.floor((x + H) / CS), cz = Math.floor((z + H) / CS);
+  const test = b => x > b.bb[0] && x < b.bb[2] && z > b.bb[1] && z < b.bb[3] && pip(x, z, b.p) && (hh === undefined || hh < b.h);
+  if (cx < 0 || cz < 0 || cx >= GN || cz >= GN) return BL.find(test);
+  const c = GB[cz * GN + cx];
+  for (let q = 0; q < c.length; q++) { const b = BL[c[q]]; if (test(b)) return b; }
+  return undefined;
+};
+
+function getIntervals(ax, az, bx, bz, b, out) {
+  out.length = 0;
+  const bb = b.bb;
+  if (Math.max(ax, bx) < bb[0] || Math.min(ax, bx) > bb[2] || Math.max(az, bz) < bb[1] || Math.min(az, bz) > bb[3]) return 0;
+  const dx = bx - ax, dz = bz - az, L = Math.hypot(dx, dz);
+  if (L < 1e-6) return 0;
+  const ts = [0, 1], P = b.p;
+  for (let i = 0, j = P.length - 1; i < P.length; j = i++) {
+    const c = P[j], d = P[i], ex = d[0] - c[0], ez = d[1] - c[1], den = dx * ez - dz * ex;
+    if (Math.abs(den) < 1e-12) continue;
+    const t = ((c[0] - ax) * ez - (c[1] - az) * ex) / den;
+    const u = ((c[0] - ax) * dz - (c[1] - az) * dx) / den;
+    if (t > 1e-6 && t < 1 - 1e-6 && u >= -1e-6 && u <= 1 + 1e-6) ts.push(t);
+  }
+  ts.sort((p, q) => p - q);
+  for (let i = 0; i < ts.length - 1; i++) {
+    if ((ts[i + 1] - ts[i]) * L < 0.03) continue;
+    const m = (ts[i] + ts[i + 1]) * 0.5;
+    if (pip(ax + dx * m, az + dz * m, P)) out.push([ts[i], ts[i + 1]]);
+  }
+  return out.length;
+}
+
+const KA = v => v <= -0.78 ? 1.0 : Math.pow(10, -(6.9 + 20 * Math.log10(Math.sqrt((v - 0.1) * (v - 0.1) + 1) + v - 0.1)) / 20);
+const tmpIV = [];
+function isBlocked3D(ax, az, ah, bx, bz, bh, sk) {
+  segCands(ax, az, bx, bz, candA);
+  for (let ca = 0; ca < candA.length; ca++) {
+    const i = candA[ca];
+    if (i === sk || !getIntervals(ax, az, bx, bz, BL[i], tmpIV)) continue;
+    const hRoof = BL[i].h;
+    for (let m = 0; m < tmpIV.length; m++) {
+      const v = tmpIV[m];
+      if (Math.min(ah + (bh - ah) * v[0], ah + (bh - ah) * v[1]) < hRoof - 1e-3) return true;
+    }
+  }
+  return false;
+}
+
+function fresnelVertical(cosTheta, epsR, sigma) {
+  const sin2 = Math.max(0, 1 - cosTheta * cosTheta);
+  const epsI = 60 * lam * sigma;
+  const re = epsR - sin2, im = -epsI;
+  const mag = Math.hypot(re, im), ang = Math.atan2(im, re) * 0.5;
+  const sqRe = Math.sqrt(mag) * Math.cos(ang), sqIm = Math.sqrt(mag) * Math.sin(ang);
+  const numRe = epsR * cosTheta - sqRe, numIm = -epsI * cosTheta - sqIm;
+  const denRe = epsR * cosTheta + sqRe, denIm = -epsI * cosTheta + sqIm;
+  const den2 = denRe * denRe + denIm * denIm + 1e-12;
+  const rRe = (numRe * denRe + numIm * denIm) / den2;
+  const rIm = (numIm * denRe - numRe * denIm) / den2;
+  return { mag: Math.hypot(rRe, rIm), phase: Math.atan2(rIm, rRe) };
+}
+
+function utdTransitionMag(X) {
+  if (X >= 4.0) return 1.0;
+  if (X <= 1e-4) return Math.sqrt(Math.PI * X);
+  const s = Math.sqrt(X);
+  return Math.min(1.0, (Math.sqrt(Math.PI * X) * (1 + 0.35 * s)) / (1 + 1.35 * s + 0.62 * X));
+}
+
+function geom() {
+  WL = []; CA = [];
+  BL.forEach((b, bi) => {
+    const P = b.p, n = P.length;
+    for (let i = 0; i < n; i++) {
+      const c = P[i], d = P[(i + 1) % n], ex = d[0] - c[0], ez = d[1] - c[1], L = Math.hypot(ex, ez);
+      if (L < 0.3) continue;
+      const nx = ez / L, nz = -ex / L;
+      const s = (TX.x - c[0]) * nx + (TX.z - c[1]) * nz;
+      if (s > 0.05) {
+        WL.push({ bi, c, d, ex, ez, L, nx, nz, h: b.h, ix: TX.x - 2 * s * nx, iz: TX.z - 2 * s * nz, nt: Math.hypot((c[0] + d[0]) / 2 - TX.x, (c[1] + d[1]) / 2 - TX.z) < RW });
+      }
+      const prev = P[(i + n - 1) % n], e0x = c[0] - prev[0], e0z = c[1] - prev[1], L0 = Math.hypot(e0x, e0z);
+      if (L0 > 0.2 && (e0x * ez - e0z * ex) > 1e-3) {
+        CA.push({ bi, x: c[0], z: c[1], bh: b.h, incAng: Math.atan2(c[1] - TX.z, c[0] - TX.x) });
+      }
+    }
+  });
+  GWc = Array.from({ length: GN * GN }, () => []); WNT = [];
+  WL.forEach((w, i) => { if (w.nt) WNT.push(i); else GWc[gcell((w.c[1] + w.d[1]) / 2) * GN + gcell((w.c[0] + w.d[0]) / 2)].push(i); });
+}
+
+function build() {
+  CN = [];
+  CA.forEach(c => {
+    const d1_2d = Math.hypot(c.x - TX.x, c.z - TX.z);
+    if (d1_2d < 0.2) return;
+    const checkH = Math.min(c.bh - 0.05, Math.max(0.5, HT * 0.5));
+    if (!isBlocked3D(TX.x, TX.z, HT, c.x, c.z, checkH, c.bi)) CN.push({ ...c, d1_2d, nt: d1_2d < RC });
+  });
+  GCc = Array.from({ length: GN * GN }, () => []); CNT = [];
+  CN.forEach((c, i) => { if (c.nt) CNT.push(i); else GCc[gcell(c.z) * GN + gcell(c.x)].push(i); });
+}
+
+let RE, IM, PW;
+const roofIV = [];
+function calc(x, z, hrVal, coll) {
+  RE = IM = PW = 0;
+  const add = (len, a, ph, p, t) => {
+    if (a <= 1e-7) return;
+    if (coh) { const q = -k * len + ph; RE += Math.cos(q) * a; IM += Math.sin(q) * a; }
+    PW += a * a;
+    if (coll) coll.push({ p, t });
+  };
+  const Dp = Math.hypot(x - TX.x, z - TX.z);
+  const D3 = Math.max(Math.hypot(Dp, HT - hrVal), 0.5);
+
+  let losClearanceFac = 1.0, blocked = false, maxNu = -1e9, mainEdge = null;
+  const edges = [];
+  segCands(TX.x, TX.z, x, z, candB);
+  for (let cb = 0; cb < candB.length; cb++) {
+    const i = candB[cb], b = BL[i];
+    if (!getIntervals(TX.x, TX.z, x, z, b, roofIV)) continue;
+    const bh = b.h;
+    for (let m = 0; m < roofIV.length; m++) {
+      const v = roofIV[m];
+      for (let eIdx = 0; eIdx < 2; eIdx++) {
+        const t = v[eIdx];
+        if (t <= 1e-4 || t >= 1 - 1e-4) continue;
+        const hLine = HT + (hrVal - HT) * t;
+        const d1 = Math.max(t * Dp, 0.3), d2 = Math.max((1 - t) * Dp, 0.3);
+        const nu = (bh - hLine) * Math.sqrt(2 * (d1 + d2) / (lam * d1 * d2));
+        edges.push({ bi: i, t, bh, d1, d2, nu });
+        if (hLine < bh) { blocked = true; if (nu > maxNu) { maxNu = nu; mainEdge = { bi: i, t, bh, d1, d2, nu }; } }
+        else losClearanceFac = Math.min(losClearanceFac, KA(nu));
+      }
+    }
+  }
+
+  if (!blocked) {
+    add(D3, losClearanceFac / D3, 0, [[TX.x, TX.z, HT], [x, z, hrVal]], 'd');
+    if (sg.checked && Dp > 0.5) {
+      const tg = HT / (HT + hrVal), gx = TX.x + tg * (x - TX.x), gz = TX.z + tg * (z - TX.z);
+      if (!inside(gx, gz) && !isBlocked3D(TX.x, TX.z, HT, gx, gz, 0.02, -1) && !isBlocked3D(gx, gz, 0.02, x, z, hrVal, -1)) {
+        const Dg = Math.hypot(Dp, HT + hrVal), refG = fresnelVertical((HT + hrVal) / Dg, 15.0, 0.005);
+        add(Dg, refG.mag / Math.max(Dg, 0.5), refG.phase, [[TX.x, TX.z, HT], [gx, gz, 0], [x, z, hrVal]], 'gnd');
+      }
+    }
+  } else if (mainEdge) {
+    const qx = TX.x + mainEdge.t * (x - TX.x), qz = TX.z + mainEdge.t * (z - TX.z), qh = mainEdge.bh;
+    let subLoss = 1.0;
+    for (let idx = 0; idx < edges.length; idx++) {
+      const ed = edges[idx];
+      if (ed.bi === mainEdge.bi) continue;
+      if (ed.t < mainEdge.t) {
+        const r = ed.t / mainEdge.t, hSeg = HT + (qh - HT) * r;
+        if (ed.bh > hSeg) {
+          const sd1 = Math.max(ed.d1, 0.3), sd2 = Math.max(mainEdge.d1 - ed.d1, 0.3);
+          subLoss *= KA((ed.bh - hSeg) * Math.sqrt(2 * (sd1 + sd2) / (lam * sd1 * sd2)));
+        }
+      } else {
+        const r = (ed.t - mainEdge.t) / (1 - mainEdge.t), hSeg = qh + (hrVal - qh) * r;
+        if (ed.bh > hSeg) {
+          const sd1 = Math.max(ed.d1 - mainEdge.d1, 0.3), sd2 = Math.max(ed.d2, 0.3);
+          subLoss *= KA((ed.bh - hSeg) * Math.sqrt(2 * (sd1 + sd2) / (lam * sd1 * sd2)));
+        }
+      }
+    }
+    const pathLen = Math.hypot(mainEdge.d1, qh - HT) + Math.hypot(mainEdge.d2, hrVal - qh);
+    add(pathLen, (KA(mainEdge.nu) * subLoss) / Math.max(pathLen, 0.5), -Math.PI / 4, [[TX.x, TX.z, HT], [qx, qz, qh], [x, z, hrVal]], 'e');
+  }
+
+  candW.length = 0; for (const i of WNT) candW.push(i); nearIdx(GWc, x, z, RW, candW);
+  for (let wi = 0; wi < candW.length; wi++) {
+    const w = WL[candW[wi]];
+    if ((x - w.c[0]) * w.nx + (z - w.c[1]) * w.nz <= 0.05) continue;
+    const vx = x - w.ix, vz = z - w.iz, den = vx * w.ez - vz * w.ex;
+    if (Math.abs(den) < 1e-12) continue;
+    const t = ((w.c[0] - w.ix) * w.ez - (w.c[1] - w.iz) * w.ex) / den;
+    const u = ((w.c[0] - w.ix) * vz - (w.c[1] - w.iz) * vx) / den;
+    if (!(t > 1e-4 && t < 1 - 1e-4 && u >= 0 && u <= 1)) continue;
+    const px = w.c[0] + u * w.ex, pz = w.c[1] + u * w.ez;
+    const s1 = Math.hypot(px - TX.x, pz - TX.z), s2 = Math.hypot(x - px, z - pz);
+    const hp = HT + (hrVal - HT) * (s1 / (s1 + s2 + 1e-9));
+    if (hp <= 0.05 || hp >= w.h - 0.05) continue;
+    if (isBlocked3D(TX.x, TX.z, HT, px, pz, hp, w.bi) || isBlocked3D(px, pz, hp, x, z, hrVal, w.bi)) continue;
+    const L3 = Math.max(Math.hypot(x - w.ix, z - w.iz, HT - hrVal), 0.5);
+    const cosTheta = Math.abs((px - TX.x) * w.nx + (pz - TX.z) * w.nz) / Math.max(Math.hypot(s1, hp - HT), 1e-6);
+    const refW = fresnelVertical(Math.min(1, cosTheta), 5.5, 0.02);
+    add(L3, refW.mag / L3, refW.phase, [[TX.x, TX.z, HT], [px, pz, hp], [x, z, hrVal]], 'r');
+  }
+
+  candC.length = 0; for (const i of CNT) candC.push(i); nearIdx(GCc, x, z, RC, candC);
+  for (let ci = 0; ci < candC.length; ci++) {
+    const c = CN[candC[ci]], d2_2d = Math.hypot(x - c.x, z - c.z);
+    if (d2_2d < 0.2) continue;
+    const hd = HT + (hrVal - HT) * (c.d1_2d / (c.d1_2d + d2_2d));
+    if (hd <= 0.05 || hd >= c.bh - 0.05) continue;
+    if (isBlocked3D(TX.x, TX.z, HT, c.x, c.z, hd, c.bi) || isBlocked3D(c.x, c.z, hd, x, z, hrVal, c.bi)) continue;
+    let dPhi = Math.atan2(z - c.z, x - c.x) - c.incAng;
+    while (dPhi > Math.PI) dPhi -= 2 * Math.PI;
+    while (dPhi < -Math.PI) dPhi += 2 * Math.PI;
+    const d1_3d = Math.hypot(c.d1_2d, hd - HT), d2_3d = Math.hypot(d2_2d, hrVal - hd);
+    const L_utd = (d1_3d * d2_3d) / (d1_3d + d2_3d), sinHalf = Math.sin(Math.abs(dPhi) * 0.5);
+    const X = 2 * k * L_utd * sinHalf * sinHalf;
+    const diffCoeff = utdTransitionMag(X) / (2 * Math.sqrt(2 * Math.PI * k) * Math.max(0.25, Math.abs(sinHalf)));
+    const r3 = d1_3d + d2_3d, spread = Math.sqrt(d1_3d / (d2_3d * r3));
+    add(r3, Math.min(0.45 / r3, diffCoeff * spread / Math.max(d1_3d, 0.5)), -Math.PI / 4, [[TX.x, TX.z, HT], [c.x, c.z, hd], [x, z, hrVal]], 'g');
+  }
+  const ft = terrainF(x, z, hrVal); if (ft < 1) { RE *= ft; IM *= ft; PW *= ft * ft; }
+}
+
+const RS = new Float32Array(N * N), IS = new Float32Array(N * N), PS = new Float32Array(N * N);
+let fieldTok = 0;
+async function field() {
+  const tok = ++fieldTok; let last = performance.now();
+  for (let j = 0; j < N; j++) {
+    for (let i = 0; i < N; i++) {
+      const q = j * N + i; if (IN[q]) continue;
+      calc(-H + (i + .5) * A / N, -H + (j + .5) * A / N, HR);
+      RS[q] = RE; IS[q] = IM; PS[q] = PW;
+    }
+    if (performance.now() - last > 80) {
+      st.textContent = `計算中… ${Math.round(100 * j / N)}%`; dirty = 1;
+      await new Promise(r => setTimeout(r));
+      if (tok !== fieldTok) return false;
+      last = performance.now();
+    }
+  }
+  dirty = 1; return true;
+}
+
+const ST = [[0, [48, 18, 59]], [.2, [70, 100, 230]], [.4, [30, 200, 200]], [.6, [130, 230, 80]], [.8, [250, 190, 50]], [1, [200, 40, 20]]], LUT = [];
+for (let i = 0; i < 256; i++) {
+  const t = i / 255; let a = ST[0], b = ST[1];
+  for (let s = 0; s < 5; s++) if (t >= ST[s][0]) { a = ST[s]; b = ST[s + 1]; }
+  const u = (t - a[0]) / (b[0] - a[0]);
+  LUT.push(a[1].map((v, m) => v + (b[1][m] - v) * u));
+}
+
+const cc = document.createElement('canvas'); cc.width = cc.height = N;
+const cx = cc.getContext('2d'), img = cx.createImageData(N, N), D = img.data;
+function shade(d, q, amp, v, wv) {
+  const db = 20 * Math.log10(amp + 1e-9), t = Math.min(1, Math.max(0, (db + 70) / 60));
+  let r, g, b;
+  if (wv) {
+    const f = .3 + .7 * t, e = v > 0 ? [250, 110, 70] : [60, 140, 255], a = Math.abs(v);
+    r = (20 + (e[0] - 20) * a) * f; g = (28 + (e[1] - 28) * a) * f; b = (48 + (e[2] - 48) * a) * f;
+  } else { const c = LUT[Math.round(t * 255)]; r = c[0]; g = c[1]; b = c[2]; }
+  d[q * 4] = r; d[q * 4 + 1] = g; d[q * 4 + 2] = b;
+}
+
+function paint(forceMap) {
+  const cp = Math.cos(phase), sp = Math.sin(phase), wv = view == 'wave' && coh;
+  for (let q = 0; q < N * N; q++) {
+    if (IN[q]) { D[q * 4] = D[q * 4 + 1] = D[q * 4 + 2] = 70; }
+    else if (ELV && terrOn && tcolOn) hypso(q);
+    else {
+      const amp = coh ? Math.hypot(RS[q], IS[q]) : Math.sqrt(PS[q]); shade(D, q, amp, (RS[q] * cp - IS[q] * sp) / (amp + 1e-9), wv);
+      if (ELV && terrOn) { const h = HS[q]; D[q * 4] *= h; D[q * 4 + 1] *= h; D[q * 4 + 2] *= h; }
+    }
+    D[q * 4 + 3] = 255;
+  }
+  cx.putImageData(img, 0, 0); tex.needsUpdate = true;
+  const now = performance.now();
+  if (forceMap || !wv || now - lastMapOverlayMs > 70) { lastMapOverlayMs = now; syncMapHeatmap(); }
+}
+
+const cv = document.getElementById('cv');
+const ren = new THREE.WebGLRenderer({ antialias: true, alpha: true }); cv.appendChild(ren.domElement);
+const sc = new THREE.Scene(), cam = new THREE.PerspectiveCamera(40, 1, 1, 8000);
+const tex = new THREE.CanvasTexture(cc); tex.magFilter = THREE.LinearFilter;
+const grG = new THREE.PlaneGeometry(A, A, EG, EG); grG.rotateX(-Math.PI / 2);
+const gr = new THREE.Mesh(grG, new THREE.MeshBasicMaterial({ map: tex })); sc.add(gr);
+const extGround = new THREE.Mesh(new THREE.PlaneGeometry(4500, 4500), new THREE.MeshBasicMaterial({ color: 0x1e293b, transparent: true, opacity: 0.22, depthWrite: false }));
+extGround.rotation.x = -Math.PI / 2; extGround.position.y = -0.05; sc.add(extGround);
+
+sc.add(new THREE.AmbientLight(0xffffff, .75));
+const dl = new THREE.DirectionalLight(0xffffff, .6); dl.position.set(-60, 120, 80); sc.add(dl);
+const bg = new THREE.Group(); sc.add(bg);
+const mast = new THREE.Mesh(new THREE.CylinderGeometry(.6, .6, 1, 8), new THREE.MeshBasicMaterial({ color: 0xffb347 }));
+const txm = new THREE.Mesh(new THREE.SphereGeometry(1.6, 16, 12), new THREE.MeshBasicMaterial({ color: 0xffb347 }));
+const rxm = new THREE.Mesh(new THREE.SphereGeometry(1.6, 16, 12), new THREE.MeshBasicMaterial({ color: 0x36d1c4 }));
+sc.add(mast, txm, rxm);
+const rays = new THREE.Group();
+const ell = new THREE.Mesh(new THREE.SphereGeometry(1, 40, 24), new THREE.MeshBasicMaterial({ color: 0x36d1c4, transparent: true, opacity: .2, depthWrite: false }));
+sc.add(rays, ell);
+const CO = { d: 0xffd166, gnd: 0x64b5f6, r: 0xff6b6b, g: 0x4dd0e1, e: 0xc792ea };
+
+// --- 国土地理院地図 (Leaflet) 連携 ---
+const gsiMap = L.map('gsiMap', { zoomControl: true }).setView([ORIGIN.lat, ORIGIN.lon], 18);
+const TILES = {
+  std: L.tileLayer('https://cyberjapandata.gsi.go.jp/xyz/std/{z}/{x}/{y}.png', { maxZoom: 18, attribution: '国土地理院 地理院タイル(標準地図)' }),
+  pale: L.tileLayer('https://cyberjapandata.gsi.go.jp/xyz/pale/{z}/{x}/{y}.png', { maxZoom: 18, attribution: '国土地理院 地理院タイル(淡色地図)' }),
+  photo: L.tileLayer('https://cyberjapandata.gsi.go.jp/xyz/seamlessphoto/{z}/{x}/{y}.jpg', { maxZoom: 18, attribution: '国土地理院 地理院タイル(空中写真)' })
+};
+let curTile = TILES.std.addTo(gsiMap);
+
+const heatmapOverlay = L.imageOverlay(cc.toDataURL('image/png'), getDomainBounds(), {
+  opacity: parseFloat(hmAlpha.value), interactive: false, zIndex: 250
+}).addTo(gsiMap);
+
+const mapBldgLayer = L.layerGroup().addTo(gsiMap);
+const mapDomainRect = L.rectangle(getDomainBounds(), { color: '#0b8f84', weight: 1.5, dashArray: '4,4', fill: false, interactive: false }).addTo(gsiMap);
+const mapLinkLine = L.polyline([], { color: '#36d1c4', weight: 2, dashArray: '5,5' }).addTo(gsiMap);
+const txMarker = L.circleMarker([ORIGIN.lat, ORIGIN.lon], { radius: 8, color: '#b45309', fillColor: '#ffb347', fillOpacity: 1, weight: 2 }).addTo(gsiMap).bindTooltip('送信点 (Tx)');
+const rxMarker = L.circleMarker([ORIGIN.lat, ORIGIN.lon], { radius: 8, color: '#0f766e', fillColor: '#36d1c4', fillOpacity: 1, weight: 2 }).addTo(gsiMap).bindTooltip('受信点 (Rx)');
+
+function syncMapHeatmap() {
+  if (!heatmapOverlay) return;
+  const b = getDomainBounds();
+  heatmapOverlay.setBounds(b);
+  mapDomainRect.setBounds(b);
+  heatmapOverlay.setUrl(cc.toDataURL('image/png'));
+  heatmapOverlay.setOpacity(hmChk.checked ? parseFloat(hmAlpha.value) : 0);
+}
+
+hmChk.onchange = () => syncMapHeatmap();
+hmAlpha.oninput = () => syncMapHeatmap();
+gsiTile.onchange = () => { gsiMap.removeLayer(curTile); curTile = TILES[gsiTile.value].addTo(gsiMap); };
+
+function syncMapBuildings() {
+  mapBldgLayer.clearLayers();
+  BL.forEach(b => {
+    const latlngs = b.p.map(([x, z]) => { const ll = localToLatLon(x, z); return [ll.lat, ll.lon]; });
+    L.polygon(latlngs, { color: '#1e3a8a', weight: 1.5, fillColor: '#7d8cab', fillOpacity: 0.35 })
+      .bindTooltip(`高さ: ${b.h} m${b.s ? ' / ' + b.s : ''}`)
+      .addTo(mapBldgLayer);
+  });
+}
+
+function syncMapMarkers() {
+  const tll = localToLatLon(TX.x, TX.z);
+  const rll = localToLatLon(RX.x, RX.z);
+  txMarker.setLatLng([tll.lat, tll.lon]);
+  rxMarker.setLatLng([rll.lat, rll.lon]);
+  mapLinkLine.setLatLngs([[tll.lat, tll.lon], [rll.lat, rll.lon]]);
+  const outTx = Math.abs(TX.x) > H || Math.abs(TX.z) > H;
+  const outRx = Math.abs(RX.x) > H || Math.abs(RX.z) > H;
+  txGeo.textContent = `Tx 緯度・経度: ${tll.lat.toFixed(6)}, ${tll.lon.toFixed(6)}${outTx ? ' (エリア外)' : ''}`;
+  rxGeo.textContent = `Rx 緯度・経度: ${rll.lat.toFixed(6)}, ${rll.lon.toFixed(6)}${outRx ? ' (エリア外)' : ''}`;
+  plateauCmd.textContent = `python plateau_to_json.py <bldg.gml> --lat ${tll.lat.toFixed(6)} --lon ${tll.lon.toFixed(6)} --half ${H} -o area.json`;
+}
+
+async function handleTxPlacement(nx, nz) {
+  const clampedX = clampCoord(nx), clampedZ = clampCoord(nz);
+  const isOut = Math.abs(clampedX) > H || Math.abs(clampedZ) > H;
+  if (isOut && autoOrigin.checked) {
+    const newOrig = localToLatLon(clampedX, clampedZ, ORIGIN);
+    setTxMode(false);
+    await switchOriginTo(newOrig, '送信点エリア外切替');
+    return;
+  }
+  TX = { x: clampedX, z: clampedZ };
+  setTxMode(false);
+  if (isOut) Rd = Math.max(Rd, Math.hypot(TX.x, TX.z) * 1.4 + 80);
+  setCam();
+  recalc();
+}
+
+gsiMap.on('click', async e => {
+  const loc = latLonToLocal(e.latlng.lat, e.latlng.lng);
+  if (inside(loc.x, loc.z)) {
+    st.textContent = '建物内部には配置できません。';
+    return;
+  }
+  if (txMode) {
+    await handleTxPlacement(loc.x, loc.z);
+    return;
+  }
+  RX = { x: clampCoord(loc.x), z: clampCoord(loc.z) };
+  setCam();
+  updRx();
+  secField();
+});
+
+centerTx.onclick = () => {
+  const tll = localToLatLon(TX.x, TX.z);
+  gsiMap.setView([tll.lat, tll.lon], Math.max(gsiMap.getZoom(), 17));
+};
+
+function setScreen(mode) {
+  activeScreen = mode;
+  const isMap = mode === 'map';
+  btn3d.setAttribute('aria-pressed', !isMap);
+  btnMap.setAttribute('aria-pressed', isMap);
+  document.getElementById('gsiMap').style.display = isMap ? 'block' : 'none';
+  document.getElementById('mapControls').style.display = isMap ? 'flex' : 'none';
+  if (isMap) { gsiMap.invalidateSize(); syncMapHeatmap(); syncMapBuildings(); syncMapMarkers(); }
+}
+btn3d.onclick = () => setScreen('3d');
+btnMap.onclick = () => setScreen('map');
+
+// --- 3D ビュー制御 ---
+function freeNear(x, z) {
+  for (let r = 0; r < 80; r += 2) for (let a = 0; a < 360; a += 20) {
+    const px = x + r * Math.cos(a * Math.PI / 180), pz = z + r * Math.sin(a * Math.PI / 180);
+    if (Math.abs(px) < H - 2 && Math.abs(pz) < H - 2 && !inside(px, pz)) return { x: px, z: pz };
+  }
+  return { x, z };
+}
+
+function addMerged() {
+  const P = [], Nn = [], E = [], starts = []; let tri = 0;
+  BL.forEach(b => {
+    starts.push(tri);
+    try {
+      const g = new THREE.ExtrudeGeometry(new THREE.Shape(b.p.map(q => new THREE.Vector2(q[0], -q[1]))), { depth: b.h, bevelEnabled: false });
+      g.rotateX(-Math.PI / 2); g.translate(0, b.base || 0, 0);
+      const pa = g.attributes.position.array; tri += pa.length / 9;
+      P.push(pa); Nn.push(g.attributes.normal.array); E.push(new THREE.EdgesGeometry(g).attributes.position.array);
+    } catch (_) {}
+  });
+  const cat = arrs => { let n = 0; arrs.forEach(a => n += a.length); const o = new Float32Array(n); let off = 0; arrs.forEach(a => { o.set(a, off); off += a.length; }); return o; };
+  const g1 = new THREE.BufferGeometry(); g1.setAttribute('position', new THREE.BufferAttribute(cat(P), 3)); g1.setAttribute('normal', new THREE.BufferAttribute(cat(Nn), 3));
+  const m = new THREE.Mesh(g1, new THREE.MeshLambertMaterial({ color: 0x7d8cab })); m.userData = { starts };
+  const g2 = new THREE.BufferGeometry(); g2.setAttribute('position', new THREE.BufferAttribute(cat(E), 3));
+  bg.add(m, new THREE.LineSegments(g2, new THREE.LineBasicMaterial({ color: 0x1a2540 })));
+}
+// ===== 標高(国土地理院 標高タイル DEM10B, z=14) =====
+let ELV = null, ELV_KEY = '', ELV_MIN = 0, ELV_MAX = 0, terrOn = true, tcolOn = false;
+const HS = new Float32Array(N * N).fill(1), PE = new Float32Array(N * N);
+function elev(x, z) {   // 原点の地表を 0 とした標高[m]。地形オフなら 0
+  if (!ELV || !terrOn) return 0;
+  const fx = Math.min(EG - 1e-6, Math.max(0, (x + H) / ES)), fz = Math.min(EG - 1e-6, Math.max(0, (z + H) / ES));
+  const ix = Math.floor(fx), iz = Math.floor(fz), ax = fx - ix, az = fz - iz, s = EG + 1;
+  const a = ELV[iz * s + ix], b = ELV[iz * s + ix + 1], c = ELV[(iz + 1) * s + ix], d = ELV[(iz + 1) * s + ix + 1];
+  return (a * (1 - ax) + b * ax) * (1 - az) + (c * (1 - ax) + d * ax) * az;
+}
+async function loadDemTile(Z, k) {
+  const key = Z + '/' + k;
+  if (DEMC.has(key)) return DEMC.get(key);
+  let v = await idb.get('dem/' + key);
+  if (!v) { v = await fetchDemTile(Z, k); if (v) idb.set('dem/' + key, v); }
+  if (v) { DEMC.set(key, v); updCacheInfo(); }
+  return v || null;
+}
+function fetchDemTile(Z, k) {
+  return new Promise(res => {
+    const [x, y] = k.split('/'), im = new Image(); im.crossOrigin = 'anonymous';
+    im.onload = () => {
+      try {
+        const c = document.createElement('canvas'); c.width = c.height = 256;
+        const g = c.getContext('2d', { willReadFrequently: true }); g.drawImage(im, 0, 0);
+        const d = g.getImageData(0, 0, 256, 256).data, o = new Float32Array(65536);
+        for (let i = 0; i < 65536; i++) { const v = d[i * 4] * 65536 + d[i * 4 + 1] * 256 + d[i * 4 + 2]; o[i] = v === 8388608 ? NaN : (v < 8388608 ? v : v - 16777216) * 0.01; }
+        res(o);
+      } catch (_) { res(null); }
+    };
+    im.onerror = () => res(null);
+    im.src = `https://cyberjapandata.gsi.go.jp/xyz/dem_png/${Z}/${x}/${y}.png`;
+  });
+}
+async function ensureElev() {
+  if (!terrOn) return;
+  const key = ORIGIN.lat.toFixed(5) + ',' + ORIGIN.lon.toFixed(5);
+  if (ELV && ELV_KEY === key) return;
+  terrInfo.textContent = '標高を取得中…';
+  try {
+    const Z = 14, n = 2 ** Z, s = EG + 1, pts = [], tiles = new Map();
+    for (let iz = 0; iz < s; iz++) for (let ix = 0; ix < s; ix++) {
+      const ll = localToLatLon(-H + ix * ES, -H + iz * ES, ORIGIN), lr = ll.lat * Math.PI / 180;
+      const fx = (ll.lon + 180) / 360 * n, fy = (1 - Math.log(Math.tan(lr) + 1 / Math.cos(lr)) / Math.PI) / 2 * n;
+      pts.push([fx, fy]); tiles.set(Math.floor(fx) + '/' + Math.floor(fy), null);
+    }
+    await Promise.all([...tiles.keys()].map(async k => tiles.set(k, await loadDemTile(Z, k))));
+    const raw = new Float32Array(s * s); let cnt = 0, sum = 0;
+    pts.forEach(([fx, fy], i) => {
+      const t = tiles.get(Math.floor(fx) + '/' + Math.floor(fy)); let v = NaN;
+      if (t) v = t[Math.min(255, Math.floor((fy - Math.floor(fy)) * 256)) * 256 + Math.min(255, Math.floor((fx - Math.floor(fx)) * 256))];
+      raw[i] = v; if (!isNaN(v)) { cnt++; sum += v; }
+    });
+    if (!cnt) throw new Error('標高データなし(範囲外・海上・取得失敗)');
+    for (let i = 0; i < raw.length; i++) if (isNaN(raw[i])) raw[i] = sum / cnt;
+    const c0 = raw[(EG / 2) * s + EG / 2];
+    ELV = raw.map(v => v - c0); ELV_KEY = key; ELV_MIN = Math.min(...ELV); ELV_MAX = Math.max(...ELV);
+    terrInfo.textContent = `標高 ${(ELV_MIN + c0).toFixed(0)}〜${(ELV_MAX + c0).toFixed(0)} m(原点 ${c0.toFixed(1)} m)国土地理院 DEM10B`;
+  } catch (e) { ELV = null; terrInfo.textContent = '標高取得失敗(' + ((e && e.message) || e) + ') → 平坦で表示・計算'; }
+  applyTerrain();
+}
+function computeHS() {
+  const sp = A / N;
+  for (let j = 0; j < N; j++) for (let i = 0; i < N; i++) {
+    const q = j * N + i, x = -H + (i + .5) * sp, z = -H + (j + .5) * sp;
+    PE[q] = elev(x, z);
+    const gx = (elev(x + 5, z) - elev(x - 5, z)) / 10, gz = (elev(x, z + 5) - elev(x, z - 5)) / 10;
+    const dot = (0.5 * gx + 0.7 + 0.5 * gz) / Math.hypot(gx, 1, gz) / 0.995;
+    HS[q] = Math.min(1.35, Math.max(0.55, 1 + 3 * (dot - 0.7035)));
+  }
+}
+const HYP = [[0, [70, 150, 90]], [.4, [200, 200, 110]], [.7, [170, 120, 70]], [1, [250, 250, 250]]];
+function hypso(q) {   // 標高の色分け + 陰影 + 等高線
+  const span = Math.max(1, ELV_MAX - ELV_MIN), t = Math.min(1, Math.max(0, (PE[q] - ELV_MIN) / span));
+  let a = HYP[0], b = HYP[1]; for (let i = 0; i < 3; i++) if (t >= HYP[i][0]) { a = HYP[i]; b = HYP[i + 1]; }
+  const u = (t - a[0]) / (b[0] - a[0]), cs = span > 60 ? 10 : span > 20 ? 5 : 2;
+  let f = HS[q]; const e = PE[q];
+  if (Math.floor(e / cs) !== Math.floor(PE[Math.min(N * N - 1, q + 1)] / cs) || Math.floor(e / cs) !== Math.floor(PE[Math.min(N * N - 1, q + N)] / cs)) f *= 0.55;
+  for (let m = 0; m < 3; m++) D[q * 4 + m] = (a[1][m] + (b[1][m] - a[1][m]) * u) * f;
+}
+function applyTerrain() {
+  const pos = gr.geometry.attributes.position;
+  for (let i = 0; i < pos.count; i++) pos.setY(i, ELV && terrOn ? ELV[i] : 0);
+  pos.needsUpdate = true; gr.geometry.computeBoundingSphere(); gr.geometry.computeBoundingBox();
+  computeHS(); buildMeshes(); dirty = 1;
+}
+// Tx–Rx 間の地形の張り出し(平坦基準からの超過分)を単一ナイフエッジで全経路に掛ける
+function terrainF(x, z, hr) {
+  if (!ELV || !terrOn) return 1;
+  const D0 = Math.hypot(x - TX.x, z - TX.z); if (D0 < 30) return 1;
+  const n = Math.min(80, Math.ceil(D0 / 15)), eT = elev(TX.x, TX.z), eR = elev(x, z);
+  let nt = -9, nf = -9;
+  for (let i = 1; i < n; i++) {
+    const t = i / n, f = Math.sqrt(2 / (lam * D0 * t * (1 - t))), hl = HT + (hr - HT) * t;
+    const bump = elev(TX.x + (x - TX.x) * t, TX.z + (z - TX.z) * t) - (eT + (eR - eT) * t);
+    nt = Math.max(nt, (bump - hl) * f); nf = Math.max(nf, -hl * f);
+  }
+  const kf = KA(nf); return kf > 1e-4 ? Math.min(1, KA(nt) / kf) : 1;
+}
+function buildMeshes() {
+  bg.children.slice().forEach(o => { o.geometry.dispose(); if (o.material) o.material.dispose(); bg.remove(o); });
+  BL.forEach(b => { b.base = Math.min(...b.p.map(q => elev(q[0], q[1]))); });
+  if (BL.length > 300) addMerged(); else BL.forEach(b => {
+    const g = new THREE.ExtrudeGeometry(new THREE.Shape(b.p.map(q => new THREE.Vector2(q[0], -q[1]))), { depth: b.h, bevelEnabled: false });
+    g.rotateX(-Math.PI / 2);
+    const mesh = new THREE.Mesh(g, new THREE.MeshLambertMaterial({ color: 0x7d8cab })), ed = new THREE.LineSegments(new THREE.EdgesGeometry(g), new THREE.LineBasicMaterial({ color: 0x1a2540 }));
+    mesh.position.y = ed.position.y = b.base;
+    mesh.userData = { building: b };
+    bg.add(mesh, ed);
+  });
+}
+function setB(list, note, place) {
+  BL = prep(list); indexB();
+  for (let j = 0; j < N; j++) for (let i = 0; i < N; i++) IN[j * N + i] = inside(-H + (i + .5) * A / N, -H + (j + .5) * A / N) ? 1 : 0;
+  buildMeshes();
+  if (place) { TX = freeNear(0, 0); RX = freeNear(30, 10); }
+  dn.textContent = note;
+  origInfo.textContent = `原点: ${ORIGIN.lat.toFixed(6)}, ${ORIGIN.lon.toFixed(6)}`;
+  syncCoordInputs();
+  syncMapBuildings();
+  syncMapHeatmap();
+}
+
+function syncCoordInputs() {
+  txX.value = TX.x.toFixed(1); txZ.value = TX.z.toFixed(1);
+  rxX.value = RX.x.toFixed(1); rxZ.value = RX.z.toFixed(1);
+  hrN.value = HR.toFixed(1);
+  syncMapMarkers();
+}
+
+function updRx() {
+  syncCoordInputs();
+  const eT = elev(TX.x, TX.z), eR = elev(RX.x, RX.z);
+  rxm.position.set(RX.x, eR + HR, RX.z);
+  mast.scale.y = HT; mast.position.set(TX.x, eT + HT / 2, TX.z); txm.position.set(TX.x, eT + HT, TX.z);
+  rays.children.slice().forEach(o => { o.geometry.dispose(); if (o.material) o.material.dispose(); rays.remove(o); });
+  const co = [];
+  calc(RX.x, RX.z, HR, co);
+  rays.visible = sr.checked;
+  co.forEach(c => {
+    const g = new THREE.BufferGeometry().setFromPoints(c.p.map(p => new THREE.Vector3(p[0], p[2] + elev(p[0], p[1]), p[1])));
+    rays.add(new THREE.Line(g, new THREE.LineBasicMaterial({ color: CO[c.t] })));
+  });
+  const dx = RX.x - TX.x, dz = RX.z - TX.z, dy = (eR + HR) - (eT + HT), Dd = Math.hypot(dx, dz, dy);
+  const a = (Dd + lam / 2) / 2, b = Math.sqrt(Math.max(a * a - Dd * Dd / 4, 0));
+  ell.visible = se.checked;
+  ell.scale.set(a, b, b);
+  ell.position.set((TX.x + RX.x) / 2, (eT + HT + eR + HR) / 2, (TX.z + RX.z) / 2);
+  ell.quaternion.setFromUnitVectors(new THREE.Vector3(1, 0, 0), new THREE.Vector3(dx, dy, dz).normalize());
+  const p = coh ? RE * RE + IM * IM : PW, los = co.some(c => c.t == 'd');
+  o1.textContent = los ? '見通し内 (LOS)' : '見通し外 (NLOS)';
+  o2.textContent = (10 * Math.log10(p + 1e-12)).toFixed(1) + ' dB';
+  o3.textContent = co.length + ' 本';
+  o4.textContent = Dd.toFixed(1) + ' m';
+  o5.textContent = b.toFixed(2) + ' m';
+}
+
+let th = .4, el = .8, Rd = 900;
+function getCamTarget() {
+  const outTx = Math.abs(TX.x) > H || Math.abs(TX.z) > H;
+  const outRx = Math.abs(RX.x) > H || Math.abs(RX.z) > H;
+  if (outTx || outRx) {
+    return { x: (TX.x + RX.x) * 0.35, y: 5, z: (TX.z + RX.z) * 0.35 };
+  }
+  return { x: 0, y: 5, z: 0 };
+}
+function getMaxCamDist() {
+  const maxDist = Math.max(Math.hypot(TX.x, TX.z), Math.hypot(RX.x, RX.z));
+  return Math.min(3000, Math.max(1600, maxDist * 2.2 + 150));
+}
+function setCam() {
+  const tg = getCamTarget();
+  Rd = Math.min(getMaxCamDist(), Math.max(40, Rd));
+  cam.position.set(tg.x + Rd * Math.cos(el) * Math.sin(th), tg.y + Rd * Math.sin(el), tg.z + Rd * Math.cos(el) * Math.cos(th));
+  cam.lookAt(tg.x, tg.y, tg.z);
+  const mk = Math.max(1, Rd / 100); txm.scale.setScalar(mk); rxm.scale.setScalar(mk); mast.scale.x = mast.scale.z = mk;
+}
+
+function size() { const w = cv.clientWidth, h = cv.clientHeight; ren.setSize(w, h); cam.aspect = w / h; cam.updateProjectionMatrix(); }
+new ResizeObserver(size).observe(cv);
+
+function setTxMode(on) {
+  txMode = on;
+  txb.setAttribute('aria-pressed', txMode);
+  modeBadge.className = txMode ? 'badge mode-tx' : 'badge';
+  modeBadge.innerHTML = txMode
+    ? '送信点指定モード: 3D/地図をクリックして <b>送信点(Tx)</b> を配置（±60m超で原点切替可 / Esc解除）'
+    : '操作: クリックで <b>受信点(Rx)</b> 移動 / ドラッグで視点回転';
+}
+txb.onclick = () => setTxMode(!txMode);
+window.addEventListener('keydown', e => { if (e.key === 'Escape' && txMode) setTxMode(false); });
+
+let dr = null;
+const hoverBadge = document.getElementById('hoverBadge');
+cv.onpointerdown = e => { dr = { sx: e.clientX, sy: e.clientY, x: e.clientX, y: e.clientY }; cv.setPointerCapture(e.pointerId); };
+cv.onpointermove = e => {
+  const r = cv.getBoundingClientRect(), rc = new THREE.Raycaster();
+  rc.setFromCamera(new THREE.Vector2((e.clientX - r.left) / r.width * 2 - 1, -((e.clientY - r.top) / r.height) * 2 + 1), cam);
+  if (!dr) {
+    const hits = rc.intersectObjects(bg.children.filter(o => o.isMesh));
+    if (hits.length) {
+      const ho = hits[0].object; let b = ho.userData.building;
+      if (!b) { const s = ho.userData.starts, f = hits[0].faceIndex; let lo = 0, hi = s.length - 1; while (lo < hi) { const m = (lo + hi + 1) >> 1; if (s[m] <= f) lo = m; else hi = m - 1; } b = BL[lo]; }
+      hoverBadge.style.display = 'block';
+      hoverBadge.textContent = `建物高さ: ${b.h} m${b.s ? ' / 構造種別: ' + b.s : ''}`;
+    } else hoverBadge.style.display = 'none';
+    return;
+  }
+  const dx = e.clientX - dr.x, dy = e.clientY - dr.y;
+  th -= dx * .006; el = Math.min(1.5, Math.max(.15, el + dy * .006));
+  dr.x = e.clientX; dr.y = e.clientY; setCam();
+};
+cv.onpointerup = async e => {
+  if (dr && Math.hypot(e.clientX - dr.sx, e.clientY - dr.sy) < 5) {
+    const r = cv.getBoundingClientRect(), rc = new THREE.Raycaster(), v = new THREE.Vector3();
+    rc.setFromCamera(new THREE.Vector2((e.clientX - r.left) / r.width * 2 - 1, -((e.clientY - r.top) / r.height) * 2 + 1), cam);
+    const gh = rc.intersectObject(gr)[0]; if (gh) v.copy(gh.point);
+    if ((gh || rc.ray.intersectPlane(new THREE.Plane(new THREE.Vector3(0, 1, 0), 0), v)) && !inside(v.x, v.z)) {
+      if (txMode) {
+        await handleTxPlacement(v.x, v.z);
+      } else {
+        RX = { x: clampCoord(v.x), z: clampCoord(v.z) };
+        setCam();
+        updRx();
+        secField();
+      }
+    }
+  }
+  dr = null;
+};
+cv.onwheel = e => { e.preventDefault(); Rd = Math.min(getMaxCamDist(), Math.max(40, Rd * (1 + e.deltaY * .001))); setCam(); };
+
+const showF = sel('fb', FR.map(f => f.n), () => fi, i => { fi = i; setF(); });
+const showV = sel('vb', ['局所平均(|E|)', '波面 Re(E·e^jωt)'], () => view == 'env' ? 0 : 1, i => { view = i ? 'wave' : 'env'; dirty = 1; showV(); });
+const vb = document.getElementById('vb');
+
+const doneNote = () => coh ? '複素場（位相干渉あり）' : (FR[fi].c ? '局所平均（電力和）※この範囲では縞を解像できないため包絡で表示' : '局所平均（電力和）');
+function recalc() {
+  st.textContent = '計算中…';
+  setTimeout(async () => { await ensureElev(); geom(); build(); if (!(await field())) return; updRx(); secField(); st.textContent = doneNote(); }, 20);
+}
+function setF() {
+  const F = FR[fi]; freq = F.f; lam = 3e8 / F.f; k = 2 * Math.PI / lam; coh = !!F.c && (A / N) <= lam / 2.2;
+  if (!coh) view = 'env'; vb.children[1].disabled = !coh; showF(); showV(); recalc();
+}
+
+const NU = 240, NV = 100, SR = new Float32Array(NU * NV), SI = new Float32Array(NU * NV), SP = new Float32Array(NU * NV), SM = new Uint8Array(NU * NV);
+const c2 = document.createElement('canvas'); c2.width = NU; c2.height = NV;
+const x2 = c2.getContext('2d'), im2 = x2.createImageData(NU, NV), D2 = im2.data, tex2 = new THREE.CanvasTexture(c2);
+const sec = new THREE.Mesh(new THREE.PlaneGeometry(1, 1), new THREE.MeshBasicMaterial({ map: tex2, transparent: true, side: THREE.DoubleSide, depthWrite: false }));
+sec.visible = false; sc.add(sec);
+
+sg.onchange = () => recalc();
+sv.onchange = () => secField();
+sr.onchange = () => { rays.visible = sr.checked; };
+se.onchange = () => { ell.visible = se.checked; };
+
+function secField() {
+  sec.visible = sv.checked; if (!sv.checked) return;
+  const dx = RX.x - TX.x, dz = RX.z - TX.z, Dp = Math.hypot(dx, dz) || 1, ux = dx / Dp, uz = dz / Dp;
+  let tf = 1e9, tb = 1e9;
+  [[TX.x, ux], [TX.z, uz]].forEach(([p, u]) => {
+    if (u > 1e-6) { tf = Math.min(tf, (H - p) / u); tb = Math.min(tb, (p + H) / u); }
+    else if (u < -1e-6) { tf = Math.min(tf, (-H - p) / u); tb = Math.min(tb, (H - p) / -u); }
+  });
+  const u0 = -Math.min(8, tb), u1 = Math.min(Dp + 40, tf), HM0 = Math.min(60, Math.max(35, HT + 8));
+  let emin = 1e9, emax = -1e9;
+  for (let i = 0; i <= 40; i++) { const e = elev(TX.x + ux * (u0 + (u1 - u0) * i / 40), TX.z + uz * (u0 + (u1 - u0) * i / 40)); emin = Math.min(emin, e); emax = Math.max(emax, e); }
+  const HM = HM0 + (emax - emin);
+  for (let j = 0; j < NV; j++) {
+    const ya = emin + HM * (1 - (j + .5) / NV);
+    for (let i = 0; i < NU; i++) {
+      const q = j * NU + i, u = u0 + (i + .5) * (u1 - u0) / NU, x = TX.x + ux * u, z = TX.z + uz * u, h = ya - elev(x, z);
+      if (h < 0.2 || inside(x, z, h)) { SM[q] = 1; continue; }
+      SM[q] = 0; calc(x, z, h); SR[q] = RE; SI[q] = IM; SP[q] = PW;
+    }
+  }
+  sec.scale.set(u1 - u0, HM, 1);
+  const um = (u0 + u1) / 2;
+  sec.position.set(TX.x + ux * um, emin + HM / 2, TX.z + uz * um);
+  sec.rotation.y = -Math.atan2(uz, ux); dirty = 1;
+}
+
+function paintSec() {
+  if (!sv.checked) return;
+  const cp = Math.cos(phase), sp = Math.sin(phase), wv = view == 'wave' && coh;
+  for (let q = 0; q < NU * NV; q++) {
+    if (SM[q]) D2[q * 4 + 3] = 0;
+    else { const amp = coh ? Math.hypot(SR[q], SI[q]) : Math.sqrt(SP[q]); shade(D2, q, amp, (SR[q] * cp - IS[q] * sp) / (amp + 1e-9), wv); D2[q * 4 + 3] = 235; }
+  }
+  x2.putImageData(im2, 0, 0); tex2.needsUpdate = true;
+}
+
+const clampCoord = v => Math.min(COORD_MAX, Math.max(-COORD_MAX, +v || 0));
+const setH = v => { v = Math.min(60, Math.max(1, +v || 1)); HT = v; hs.value = hn.value = v; build(); updRx(); };
+hs.oninput = () => setH(hs.value); hn.oninput = () => setH(hn.value);
+hs.onchange = hn.onchange = () => { st.textContent = '計算中…'; setTimeout(async () => { if (!(await field())) return; secField(); st.textContent = doneNote(); }, 20); };
+
+[txX, txZ].forEach(el => el.onchange = async () => {
+  const nx = clampCoord(txX.value), nz = clampCoord(txZ.value);
+  if (!inside(nx, nz)) {
+    await handleTxPlacement(nx, nz);
+  } else {
+    syncCoordInputs();
+  }
+});
+[rxX, rxZ, hrN].forEach(el => el.onchange = () => {
+  const nx = clampCoord(rxX.value), nz = clampCoord(rxZ.value), nh = Math.min(30, Math.max(.5, +hrN.value || 1.5));
+  if (!inside(nx, nz, nh)) { RX = { x: nx, z: nz }; HR = nh; setCam(); recalc(); } else syncCoordInputs();
+});
+
+rstDemo.onclick = () => {
+  ORIGIN = { lat: 35.68, lon: 139.76 };
+  gsiMap.setView([ORIGIN.lat, ORIGIN.lon], 18);
+  setB(DEMO, 'デモ建物(ダミー: 5 棟)', 1);
+  setCam();
+  recalc();
+};
+thm.onclick = () => { const cur = document.documentElement.getAttribute('data-theme'); document.documentElement.setAttribute('data-theme', cur === 'dark' ? 'light' : 'dark'); };
+
+fl.onchange = async () => {
+  const files = [...fl.files];
+  if (!files.length) return;
+  let loadedCount = 0;
+  for (const f of files) {
+    try {
+      const d = JSON.parse(await f.text());
+      if (d.type === 'rf-demo') { await importDemo(d); return; }
+      if (!Array.isArray(d.buildings)) continue;
+      const l = d.buildings.filter(b => b.p && b.p.length >= 3 && b.h > 0);
+      if (!l.length) continue;
+      const fOrig = (d.origin && typeof d.origin.lat === 'number' && typeof d.origin.lon === 'number')
+        ? { lat: d.origin.lat, lon: d.origin.lon }
+        : { ...ORIGIN };
+      JSON_POOL.push({ origin: fOrig, half: d.half || 60, source: d.source || f.name, buildings: l });
+      registerWorldBuildings(l, fOrig); FETCHED.push({ lat: fOrig.lat, lon: fOrig.lon, half: d.half || 60, source: d.source || f.name });
+      if (loadedCount === 0) {
+        ORIGIN = fOrig;
+        gsiMap.setView([ORIGIN.lat, ORIGIN.lon], 18);
+        setB(l, `${d.source || f.name}: ${l.length} 棟 (プール ${JSON_POOL.length} 件)`, 1);
+      }
+      loadedCount++;
+    } catch (_) {}
+  }
+  if (!loadedCount) {
+    dn.textContent = '読み込めませんでした。plateau_to_json.py の出力か確認してください';
+    return;
+  }
+  setCam();
+  recalc();
+};
+
+let last = performance.now();
+(function loop(t) {
+  const dt = (t - last) / 1000; last = t;
+  if (view == 'wave' && coh) { phase += dt * 3; dirty = 1; }
+  if (dirty) { paint(false); paintSec(); dirty = 0; }
+  if (activeScreen === '3d') ren.render(sc, cam);
+  requestAnimationFrame(loop);
+})(last);
+
+setCam(); size(); setB(DEMO, 'デモ建物(ダミー: 5 棟)', 0); setF();
+</script>
+</body>
+</html>
